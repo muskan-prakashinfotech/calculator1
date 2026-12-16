@@ -426,6 +426,8 @@ describe('clearEntry (CE)', () => {
     });
     expect(display('2 + 3 = CE =')).toBe('0');
     expect(display('2 + 3 = CE 4 × 2 =')).toBe('8');
+    expect(display('1 2 + 5 CE . 5 =')).toBe('12.5');
+    expect(display('1 2 3 CE ⌫')).toBe('0');
   });
 
   it('returns the same state when the entry is already a typed 0', () => {
@@ -480,7 +482,16 @@ describe('backspace', () => {
   });
 
   it('does nothing when the display holds a computed result', () => {
-    for (const sequence of ['1 2 + 3 =', '1 2 +', '2 + 3 ×', '4 2 =', '2 0 0 + 1 0 %', '5 %']) {
+    for (const sequence of [
+      '1 2 + 3 =',
+      '1 2 +',
+      '2 + 3 ×',
+      '4 2 =',
+      '2 0 0 + 1 0 %',
+      '5 %',
+      '5 + ±',
+      '2 + 3 = ±',
+    ]) {
       const state = press(sequence);
       expect(reduce(state, { type: 'backspace' }), sequence).toBe(state);
     }
@@ -510,6 +521,9 @@ describe('toggleSign (±)', () => {
     expect(display('5 ± . 2')).toBe('-5.2');
     expect(display('5 . ±')).toBe('-5.');
     expect(display('1 . 5 0 ±')).toBe('-1.50');
+    // The minus sign does not count towards the 12-digit entry limit.
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 ±')).toBe('-123456789012');
+    expect(display('5 ± 1 2 3 4 5 6 7 8 9 0 1 2')).toBe('-512345678901');
   });
 
   it('negates the right operand', () => {
@@ -660,6 +674,14 @@ describe('percent', () => {
 
   it('repeated = reuses the percent operand', () => {
     expect(display('2 0 0 + 1 0 % = =')).toBe('240');
+    expect(display('5 0 × 1 0 % = =')).toBe('0.5');
+  });
+
+  it('recomputes when pressed repeatedly and composes with ± or division by zero', () => {
+    expect(display('2 0 0 + 1 0 % %')).toBe('40');
+    expect(display('2 0 0 + 1 0 % % =')).toBe('240');
+    expect(display('2 0 0 + 1 0 % ± =')).toBe('180');
+    expect(display('5 0 ÷ 0 % =')).toBe('Error');
   });
 
   it('keeps the exact operand behind the display', () => {
@@ -693,6 +715,11 @@ describe('repeated equals', () => {
 
   it('uses the right operand of a chained calculation', () => {
     expect(display('2 + 3 × 4 = =')).toBe('80');
+  });
+
+  it('repeats when = had no explicit right operand (5 + = =)', () => {
+    expect(display('5 + =')).toBe('10');
+    expect(display('5 + = =')).toBe('15');
   });
 
   it('formats every repeated result', () => {
