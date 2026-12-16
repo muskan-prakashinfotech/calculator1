@@ -99,12 +99,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `README.md` reorganised as user and contributor documentation: a feature list, requirements,
-  every npm script, keyboard shortcuts (with the keypad key each one presses), behaviour notes with
-  worked examples (immediate execution such as `2 + 3 × 4 =` giving `20`, repeated `=`, percent,
-  12-digit precision, the error state, editing and memory), the engine/UI split with the dispatch
-  flow, and a step-by-step guide to adding a new action (CC-8).
-
 - The engine formats every computed or settled value with `formatNumber`, and results whose
   magnitude exceeds `Number.MAX_SAFE_INTEGER` now put the calculator in the `Error` state, like
   non-finite ones (CC-3).
@@ -118,6 +112,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   instead of pressing that key again; keyboard users keep their focus (CC-7).
 - The `:focus-visible` ring on keys is raised above the neighbouring keys so none of them covers
   it (CC-7).
+- `README.md` reorganised as user and contributor documentation: a feature list, requirements,
+  every npm script, keyboard shortcuts (with the keypad key each one presses), behaviour notes with
+  worked examples (immediate execution such as `2 + 3 × 4 =` giving `20`, repeated `=`, percent,
+  12-digit precision, the error state, editing and memory), the engine/UI split with the dispatch
+  flow, and a step-by-step guide to adding a new action (CC-8).
 
 ### Removed
 
