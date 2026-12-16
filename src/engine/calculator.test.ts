@@ -25,6 +25,10 @@ function toAction(key: string): Action {
   if (key === '.') return { type: 'decimal' };
   if (key === '=') return { type: 'equals' };
   if (key === 'AC') return { type: 'clearAll' };
+  if (key === 'CE') return { type: 'clearEntry' };
+  if (key === '⌫') return { type: 'backspace' };
+  if (key === '±') return { type: 'toggleSign' };
+  if (key === '%') return { type: 'percent' };
   const operator = operatorKeys[key];
   if (operator) return { type: 'operator', operator };
   throw new Error(`Unknown key in test sequence: ${key}`);
@@ -57,6 +61,7 @@ describe('initialState', () => {
       display: '0',
       accumulator: null,
       pendingOperator: null,
+      operand: null,
       lastOperand: null,
       lastOperator: null,
       overwrite: true,
@@ -368,20 +373,401 @@ describe('clearAll', () => {
   });
 });
 
-describe('actions not handled yet', () => {
-  it.each([
-    'clearEntry',
-    'backspace',
-    'percent',
-    'toggleSign',
-    'memoryClear',
-    'memoryRecall',
-    'memoryAdd',
-    'memorySubtract',
-  ] as const)('%s leaves the state unchanged', (type) => {
-    const state = press('1 2 + 3');
-    expect(reduce(state, { type })).toBe(state);
+describe('clearEntry (CE)', () => {
+  it('1 0 0 + 5 CE 7 = shows 107', () => {
+    const cleared = press('1 0 0 + 5 CE');
+    expect(cleared).toMatchObject({
+      display: '0',
+      accumulator: 100,
+      pendingOperator: 'add',
+      overwrite: false,
+    });
+    expect(display('1 0 0 + 5 CE 7 =')).toBe('107');
   });
+
+  it('resets an entry with nothing pending', () => {
+    expect(display('1 2 3 CE')).toBe('0');
+    expect(display('1 2 3 CE 4 5')).toBe('45');
+    expect(display('1 2 3 CE 4 + 1 =')).toBe('5');
+  });
+
+  it('clears a decimal or negative entry', () => {
+    expect(display('1 . 5 CE')).toBe('0');
+    expect(display('1 . 5 CE . 2')).toBe('0.2');
+    expect(display('7 ± CE 3')).toBe('3');
+  });
+
+  it('right after an operator, makes the right operand 0', () => {
+    const state = press('1 0 0 + CE');
+    expect(state).toMatchObject({ display: '0', accumulator: 100, pendingOperator: 'add' });
+    expect(display('1 0 0 + CE =')).toBe('100');
+    expect(display('1 0 0 × CE =')).toBe('0');
+    expect(display('1 0 0 + CE 2 =')).toBe('102');
+  });
+
+  it('keeps the operation of a chained result pending', () => {
+    expect(display('2 + 3 × 9 CE 4 =')).toBe('20');
+  });
+
+  it('replaces a computed operand with 0', () => {
+    const state = press('2 0 0 + 1 0 % CE');
+    expect(state).toMatchObject({ display: '0', operand: null, pendingOperator: 'add' });
+    expect(display('2 0 0 + 1 0 % CE 5 =')).toBe('205');
+  });
+
+  it('after =, clears the result and starts a new calculation', () => {
+    const state = press('2 + 3 = CE');
+    expect(state).toMatchObject({
+      display: '0',
+      accumulator: null,
+      pendingOperator: null,
+      lastOperator: null,
+      lastOperand: null,
+    });
+    expect(display('2 + 3 = CE =')).toBe('0');
+    expect(display('2 + 3 = CE 4 × 2 =')).toBe('8');
+    expect(display('1 2 + 5 CE . 5 =')).toBe('12.5');
+    expect(display('1 2 3 CE ⌫')).toBe('0');
+  });
+
+  it('returns the same state when the entry is already a typed 0', () => {
+    const state = press('5 + 3 CE');
+    expect(reduce(state, { type: 'clearEntry' })).toBe(state);
+  });
+
+  it('is ignored in the error state', () => {
+    const errored = press('8 ÷ 0 =');
+    expect(reduce(errored, { type: 'clearEntry' })).toBe(errored);
+    expect(display('8 ÷ 0 = CE')).toBe('Error');
+  });
+});
+
+describe('backspace', () => {
+  it('1 2 3 ⌫ shows 12', () => {
+    expect(display('1 2 3 ⌫')).toBe('12');
+    expect(display('1 2 3 ⌫ ⌫')).toBe('1');
+  });
+
+  it('ends at 0 on a single digit', () => {
+    expect(display('5 ⌫')).toBe('0');
+    expect(display('5 ⌫ ⌫ ⌫')).toBe('0');
+    expect(display('5 ⌫ 7')).toBe('7');
+  });
+
+  it('removes the decimal point and fraction digits', () => {
+    expect(display('3 . 1 4 ⌫')).toBe('3.1');
+    expect(display('3 . 1 4 ⌫ ⌫')).toBe('3.');
+    expect(display('3 . 1 4 ⌫ ⌫ ⌫')).toBe('3');
+    expect(display('3 . ⌫ . 5')).toBe('3.5');
+    expect(display('. ⌫')).toBe('0');
+    expect(display('1 . 5 0 0 ⌫')).toBe('1.50');
+  });
+
+  it('keeps the sign of a negative entry, and collapses a lone sign to 0', () => {
+    expect(display('1 2 ± ⌫')).toBe('-1');
+    expect(display('1 2 ± ⌫ ⌫')).toBe('0');
+    expect(display('. 5 ± ⌫')).toBe('-0.');
+    expect(display('. 5 ± ⌫ 7')).toBe('-0.7');
+    expect(display('. 5 ± ⌫ ⌫')).toBe('0');
+  });
+
+  it('edits the right operand and keeps the pending operation', () => {
+    expect(display('1 0 + 2 5 ⌫')).toBe('2');
+    expect(display('1 0 + 2 5 ⌫ =')).toBe('12');
+    expect(display('1 0 + 2 ⌫ =')).toBe('10');
+  });
+
+  it('frees a digit slot at the entry limit', () => {
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 ⌫ 9')).toBe('123456789019');
+  });
+
+  it('does nothing when the display holds a computed result', () => {
+    for (const sequence of [
+      '1 2 + 3 =',
+      '1 2 +',
+      '2 + 3 ×',
+      '4 2 =',
+      '2 0 0 + 1 0 %',
+      '5 %',
+      '5 + ±',
+      '2 + 3 = ±',
+    ]) {
+      const state = press(sequence);
+      expect(reduce(state, { type: 'backspace' }), sequence).toBe(state);
+    }
+    expect(display('1 2 + 3 = ⌫')).toBe('15');
+  });
+
+  it('returns the same state on the initial 0 and on a typed 0', () => {
+    expect(reduce(initialState, { type: 'backspace' })).toBe(initialState);
+    const zero = press('5 ⌫');
+    expect(reduce(zero, { type: 'backspace' })).toBe(zero);
+  });
+
+  it('is ignored in the error state', () => {
+    const errored = press('8 ÷ 0 =');
+    expect(reduce(errored, { type: 'backspace' })).toBe(errored);
+  });
+});
+
+describe('toggleSign (±)', () => {
+  it('5 ± shows -5, and ± again shows 5', () => {
+    expect(display('5 ±')).toBe('-5');
+    expect(display('5 ± ±')).toBe('5');
+  });
+
+  it('keeps typing on a negated entry', () => {
+    expect(display('5 ± 3')).toBe('-53');
+    expect(display('5 ± . 2')).toBe('-5.2');
+    expect(display('5 . ±')).toBe('-5.');
+    expect(display('1 . 5 0 ±')).toBe('-1.50');
+    // The minus sign does not count towards the 12-digit entry limit.
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 ±')).toBe('-123456789012');
+    expect(display('5 ± 1 2 3 4 5 6 7 8 9 0 1 2')).toBe('-512345678901');
+  });
+
+  it('negates the right operand', () => {
+    expect(display('1 0 + 3 ± =')).toBe('7');
+    expect(display('1 0 × 3 ± =')).toBe('-30');
+  });
+
+  it('negates a result after =', () => {
+    const state = press('2 + 3 = ±');
+    expect(state).toMatchObject({ display: '-5', accumulator: -5, overwrite: true });
+    expect(display('2 + 3 = ± + 1 =')).toBe('-4');
+    expect(display('2 + 3 = ± ±')).toBe('5');
+  });
+
+  it('negates the exact result, not its display text', () => {
+    expect(press('1 ÷ 3 = ±').accumulator).toBe(-1 / 3);
+    expect(display('1 ÷ 3 = ± × 3 =')).toBe('-1');
+  });
+
+  it('keeps the repeat-equals operation after negating a result', () => {
+    expect(display('2 + 3 = ± =')).toBe('-2');
+  });
+
+  it('right after an operator, makes the negated display value the right operand', () => {
+    const state = press('5 + ±');
+    expect(state).toMatchObject({
+      display: '-5',
+      accumulator: 5,
+      pendingOperator: 'add',
+      operand: -5,
+      overwrite: true,
+    });
+    expect(display('5 + ± =')).toBe('0');
+    expect(display('5 × ± =')).toBe('-25');
+    expect(display('5 + ± ±')).toBe('5');
+    expect(display('5 + ± ± =')).toBe('10');
+  });
+
+  it('a digit after a negated operand starts a new entry', () => {
+    expect(display('5 + ± 2')).toBe('2');
+    expect(display('5 + ± 2 =')).toBe('7');
+  });
+
+  it('an operator after a negated operand resolves the pending operation', () => {
+    const state = press('5 + ± ×');
+    expect(state).toMatchObject({ display: '0', accumulator: 0, pendingOperator: 'multiply' });
+  });
+
+  it('negates a settled entry and a percent value', () => {
+    expect(display('4 2 = ±')).toBe('-42');
+    expect(display('5 0 % ±')).toBe('-0.5');
+  });
+
+  it('does nothing on 0', () => {
+    expect(reduce(initialState, { type: 'toggleSign' })).toBe(initialState);
+    for (const sequence of ['0', '0 . 0', '5 CE', '2 − 2 =', '5 + 3 CE']) {
+      const state = press(sequence);
+      expect(reduce(state, { type: 'toggleSign' }), sequence).toBe(state);
+    }
+    expect(display('0 ±')).toBe('0');
+    expect(display('0 . ±')).toBe('0.');
+    expect(display('2 − 2 = ±')).toBe('0');
+  });
+
+  it('removes a sign left on a zero entry by backspace', () => {
+    expect(display('. 5 ± ⌫ ±')).toBe('0.');
+  });
+
+  it('is ignored in the error state', () => {
+    const errored = press('8 ÷ 0 =');
+    expect(reduce(errored, { type: 'toggleSign' })).toBe(errored);
+  });
+});
+
+describe('percent', () => {
+  it('2 0 0 + 1 0 % = shows 220', () => {
+    const state = press('2 0 0 + 1 0 %');
+    expect(state).toMatchObject({
+      display: '20',
+      accumulator: 200,
+      pendingOperator: 'add',
+      operand: 20,
+      overwrite: true,
+    });
+    expect(display('2 0 0 + 1 0 % =')).toBe('220');
+  });
+
+  it('with a pending −, b becomes a·b/100', () => {
+    expect(display('2 0 0 − 1 0 %')).toBe('20');
+    expect(display('2 0 0 − 1 0 % =')).toBe('180');
+  });
+
+  it('5 0 × 1 0 % = shows 5', () => {
+    expect(display('5 0 × 1 0 %')).toBe('0.1');
+    expect(display('5 0 × 1 0 % =')).toBe('5');
+  });
+
+  it('with a pending ÷, b becomes b/100', () => {
+    expect(display('5 0 ÷ 2 5 % =')).toBe('200');
+  });
+
+  it('with nothing pending, x becomes x/100', () => {
+    const state = press('5 0 %');
+    expect(state).toMatchObject({
+      display: '0.5',
+      accumulator: 0.5,
+      pendingOperator: null,
+      operand: null,
+      overwrite: true,
+    });
+    expect(display('5 0 % %')).toBe('0.005');
+    expect(display('5 0 % + 1 =')).toBe('1.5');
+    expect(display('5 0 % 7')).toBe('7');
+  });
+
+  it('applies to a result after =', () => {
+    expect(display('2 0 0 + 1 0 0 = %')).toBe('3');
+  });
+
+  it('formats the value through formatNumber', () => {
+    expect(display('1 %')).toBe('0.01');
+    expect(display('3 3 . 3 %')).toBe('0.333');
+    expect(display('1 0 + 3 3 . 3 %')).toBe('3.33');
+    expect(display('0 . 0 0 0 0 0 0 0 1 %')).toBe('1e-10');
+  });
+
+  it('uses the display value as b when no right operand was typed', () => {
+    expect(display('2 0 0 + %')).toBe('400');
+    expect(display('2 0 0 + % =')).toBe('600');
+    expect(display('5 0 × % =')).toBe('25');
+  });
+
+  it('a digit after a percent operand starts a new entry', () => {
+    expect(display('2 0 0 + 1 0 % 5')).toBe('5');
+    expect(display('2 0 0 + 1 0 % 5 =')).toBe('205');
+  });
+
+  it('an operator after a percent operand resolves the pending operation', () => {
+    const state = press('2 0 0 + 1 0 % ×');
+    expect(state).toMatchObject({
+      display: '220',
+      accumulator: 220,
+      pendingOperator: 'multiply',
+      operand: null,
+    });
+    expect(display('2 0 0 + 1 0 % × 2 =')).toBe('440');
+  });
+
+  it('repeated = reuses the percent operand', () => {
+    expect(display('2 0 0 + 1 0 % = =')).toBe('240');
+    expect(display('5 0 × 1 0 % = =')).toBe('0.5');
+  });
+
+  it('recomputes when pressed repeatedly and composes with ± or division by zero', () => {
+    expect(display('2 0 0 + 1 0 % %')).toBe('40');
+    expect(display('2 0 0 + 1 0 % % =')).toBe('240');
+    expect(display('2 0 0 + 1 0 % ± =')).toBe('180');
+    expect(display('5 0 ÷ 0 % =')).toBe('Error');
+  });
+
+  it('keeps the exact operand behind the display', () => {
+    const state = press('2 ÷ 3 = %');
+    expect(state.display).toBe('0.00666666666667');
+    expect(state.accumulator).toBe(2 / 3 / 100);
+  });
+
+  it('enters the error state when the result exceeds the limit', () => {
+    const state = press('9 9 9 9 9 9 9 9 9 9 9 9 × 1 0 0 0 = + 1 0 0 0 0 0 %');
+    expect(state.error).toBe(true);
+    expect(state.display).toBe('Error');
+  });
+
+  it('is ignored in the error state', () => {
+    const errored = press('8 ÷ 0 =');
+    expect(reduce(errored, { type: 'percent' })).toBe(errored);
+  });
+});
+
+describe('repeated equals', () => {
+  it('2 + 3 = = = shows 11', () => {
+    expect(display('2 + 3 = = =')).toBe('11');
+  });
+
+  it('repeats each operator with the last operand', () => {
+    expect(display('2 0 − 3 = = =')).toBe('11');
+    expect(display('2 × 3 = = =')).toBe('54');
+    expect(display('8 1 ÷ 3 = = =')).toBe('3');
+  });
+
+  it('uses the right operand of a chained calculation', () => {
+    expect(display('2 + 3 × 4 = =')).toBe('80');
+  });
+
+  it('repeats when = had no explicit right operand (5 + = =)', () => {
+    expect(display('5 + =')).toBe('10');
+    expect(display('5 + = =')).toBe('15');
+  });
+
+  it('formats every repeated result', () => {
+    expect(display('. 1 + . 1 = =')).toBe('0.3');
+    expect(display('1 ÷ 3 = =')).toBe('0.111111111111');
+  });
+
+  it('applies the last operation to a new value on the display', () => {
+    expect(display('2 + 3 = ± =')).toBe('-2');
+    expect(display('2 + 3 = % =')).toBe('3.05');
+  });
+
+  it('does nothing once the first = has divided by zero', () => {
+    expect(display('5 ÷ 0 = =')).toBe('Error');
+  });
+
+  it('has nothing to repeat after leaving the error state with a digit', () => {
+    expect(display('5 ÷ 0 = 6 =')).toBe('6');
+    expect(display('5 ÷ 0 = 6 ÷ 2 = =')).toBe('1.5');
+  });
+});
+
+describe('error state with the editing keys', () => {
+  it('CE, backspace, ± and % leave Error displayed', () => {
+    const errored = press('8 ÷ 0 =');
+    for (const key of ['CE', '⌫', '±', '%']) {
+      const next = press(key, errored);
+      expect(next, key).toBe(errored);
+      expect(next.display).toBe('Error');
+      expect(next.error).toBe(true);
+    }
+    expect(display('8 ÷ 0 = CE ⌫ ± % CE')).toBe('Error');
+  });
+
+  it('a digit or AC still leaves the error state afterwards', () => {
+    expect(display('8 ÷ 0 = CE ⌫ ± % 4')).toBe('4');
+    expect(press('8 ÷ 0 = CE ⌫ ± % AC')).toEqual(initialState);
+  });
+});
+
+describe('actions not handled yet', () => {
+  it.each(['memoryClear', 'memoryRecall', 'memoryAdd', 'memorySubtract'] as const)(
+    '%s leaves the state unchanged',
+    (type) => {
+      const state = press('1 2 + 3');
+      expect(reduce(state, { type })).toBe(state);
+    },
+  );
 
   it('an unknown action at run time leaves the state unchanged', () => {
     const state = press('1 2');
@@ -415,6 +801,8 @@ describe('immutability', () => {
     'operator pending': press('1 2 +'),
     'right operand typed': press('1 2 + 3'),
     'after equals': press('1 2 + 3 ='),
+    'negative entry': press('1 2 ±'),
+    'computed operand': press('2 0 0 + 1 0 %'),
     error: press('8 ÷ 0 ='),
   };
 

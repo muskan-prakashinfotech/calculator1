@@ -16,6 +16,7 @@ export const initialState: CalculatorState = Object.freeze({
   display: '0',
   accumulator: null,
   pendingOperator: null,
+  operand: null,
   lastOperand: null,
   lastOperator: null,
   overwrite: true,
@@ -49,14 +50,32 @@ export function compute(left: number, operator: Operator, right: number): number
       result = left / right;
       break;
   }
-  if (!Number.isFinite(result) || Math.abs(result) > MAX_RESULT_MAGNITUDE) return null;
-  return result;
+  return isWithinLimits(result) ? result : null;
+}
+
+/** Whether a computed value is finite and no larger in magnitude than `MAX_RESULT_MAGNITUDE`. */
+function isWithinLimits(value: number): boolean {
+  return Number.isFinite(value) && Math.abs(value) <= MAX_RESULT_MAGNITUDE;
 }
 
 /** The numeric value currently represented by the display. */
 function currentValue(state: CalculatorState): number {
-  if (state.overwrite && state.accumulator !== null) return state.accumulator;
+  if (state.overwrite) {
+    if (state.operand !== null) return state.operand;
+    if (state.accumulator !== null) return state.accumulator;
+  }
   return Number(state.display);
+}
+
+/**
+ * Replaces the value on the display with a computed one (from `percent` or `toggleSign`). While an
+ * operator is pending it becomes the right operand; otherwise it is the value the next operator or
+ * `=` continues from. Either way the next digit starts a new entry.
+ */
+function showValue(state: CalculatorState, value: number): CalculatorState {
+  const display = formatNumber(value);
+  if (state.pendingOperator !== null) return { ...state, display, operand: value, overwrite: true };
+  return { ...state, display, accumulator: value, operand: null, overwrite: true };
 }
 
 function countDigits(entry: string): number {
@@ -74,12 +93,13 @@ function beginEntry(state: CalculatorState, display: string): CalculatorState {
       ...state,
       display,
       accumulator: null,
+      operand: null,
       lastOperand: null,
       lastOperator: null,
       overwrite: false,
     };
   }
-  return { ...state, display, overwrite: false };
+  return { ...state, display, operand: null, overwrite: false };
 }
 
 function isDigit(value: unknown): value is Digit {
@@ -107,8 +127,9 @@ function enterDecimal(state: CalculatorState): CalculatorState {
 function pressOperator(state: CalculatorState, operator: Operator): CalculatorState {
   if (state.error) return state;
 
-  // Two operators in a row: the second replaces the first.
-  if (state.pendingOperator !== null && state.overwrite) {
+  // Two operators in a row: the second replaces the first. A computed operand (`5 + 1 0 % ×`)
+  // counts as an entry, so the pending operation is resolved instead.
+  if (state.pendingOperator !== null && state.overwrite && state.operand === null) {
     return state.pendingOperator === operator ? state : { ...state, pendingOperator: operator };
   }
 
@@ -121,6 +142,7 @@ function pressOperator(state: CalculatorState, operator: Operator): CalculatorSt
       display: formatNumber(right),
       accumulator: right,
       pendingOperator: operator,
+      operand: null,
       overwrite: true,
     };
   }
@@ -133,6 +155,7 @@ function pressOperator(state: CalculatorState, operator: Operator): CalculatorSt
     display: formatNumber(result),
     accumulator: result,
     pendingOperator: operator,
+    operand: null,
     overwrite: true,
   };
 }
@@ -157,7 +180,13 @@ function pressEquals(state: CalculatorState): CalculatorState {
   } else {
     // Nothing to compute: settle the entry (`5.` becomes `5`) so the next digit starts afresh.
     const value = currentValue(state);
-    return { ...state, display: formatNumber(value), accumulator: value, overwrite: true };
+    return {
+      ...state,
+      display: formatNumber(value),
+      accumulator: value,
+      operand: null,
+      overwrite: true,
+    };
   }
 
   const result = compute(left, operator, right);
@@ -166,11 +195,68 @@ function pressEquals(state: CalculatorState): CalculatorState {
     display: formatNumber(result),
     accumulator: result,
     pendingOperator: null,
+    operand: null,
     lastOperand: right,
     lastOperator: operator,
     overwrite: true,
     error: false,
   };
+}
+
+/**
+ * CE: resets the current entry to `0` and keeps the pending operation. A computed value on the
+ * display (a result or operand) is replaced by a fresh `0` entry, exactly as if `0` were typed.
+ */
+function clearEntry(state: CalculatorState): CalculatorState {
+  if (state.error) return state;
+  if (state.overwrite) return beginEntry(state, '0');
+  return state.display === '0' ? state : { ...state, display: '0' };
+}
+
+/**
+ * Removes the last typed character of the entry, ending at `0`. A computed value on the display
+ * (a result, the left operand or a computed operand) is not an entry, so it is left alone.
+ */
+function backspace(state: CalculatorState): CalculatorState {
+  if (state.error || state.overwrite) return state;
+  const shortened = state.display.slice(0, -1);
+  // Nothing left, a lone sign or a negative zero all collapse to `0`; `-0.` keeps its sign so that
+  // typing can continue it (`-0.5`).
+  const display = shortened === '' || shortened === '-' || shortened === '-0' ? '0' : shortened;
+  return display === state.display ? state : { ...state, display };
+}
+
+/**
+ * ±: negates the entry being typed or the computed value on the display. It does nothing on `0`,
+ * except that it removes a sign left on a zero entry by backspace (`-0.`).
+ */
+function toggleSign(state: CalculatorState): CalculatorState {
+  if (state.error) return state;
+  if (!state.overwrite) {
+    // The entry stays a string, so `5.` and trailing zeros keep their form.
+    if (state.display.startsWith('-')) return { ...state, display: state.display.slice(1) };
+    if (Number(state.display) === 0) return state;
+    return { ...state, display: `-${state.display}` };
+  }
+  // Right after an operator, the displayed left operand is negated into the right operand, just as
+  // `5 + =` uses it as the right operand: `5 + ± =` gives `0`.
+  const value = currentValue(state);
+  if (value === 0) return state;
+  return showValue(state, -value);
+}
+
+/**
+ * %: with a pending `+` or `−`, `a OP b %` turns b into `a·b/100` (`200 + 10 %` shows `20`). With a
+ * pending `×` or `÷`, b becomes `b/100`. With nothing pending, the value becomes `x/100`. When no
+ * right operand was typed, b is the value on the display, as for `=`.
+ */
+function percent(state: CalculatorState): CalculatorState {
+  if (state.error) return state;
+  const value = currentValue(state);
+  const ofLeftOperand = state.pendingOperator === 'add' || state.pendingOperator === 'subtract';
+  const result = ofLeftOperand ? ((state.accumulator ?? 0) * value) / 100 : value / 100;
+  if (!isWithinLimits(result)) return errorState;
+  return showValue(state, result);
 }
 
 /**
@@ -190,14 +276,18 @@ export function reduce(state: CalculatorState, action: Action): CalculatorState 
     case 'clearAll':
       return initialState;
     case 'clearEntry':
+      return clearEntry(state);
     case 'backspace':
-    case 'percent':
+      return backspace(state);
     case 'toggleSign':
+      return toggleSign(state);
+    case 'percent':
+      return percent(state);
     case 'memoryClear':
     case 'memoryRecall':
     case 'memoryAdd':
     case 'memorySubtract':
-      // Declared in the Action union for the UI; their behaviour is not part of the engine yet.
+      // Declared in the Action union for the UI; memory is not part of the engine yet.
       return state;
     default: {
       // Exhaustiveness check: a new Action member must be handled above. Unknown actions arriving

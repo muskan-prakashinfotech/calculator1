@@ -39,12 +39,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   results as errors (CC-3).
 - Unit tests for `formatNumber` in `src/engine/format.test.ts`, and engine tests for display
   precision, the 12-digit entry limit and the result limit (CC-3).
+- Engine support for `clearEntry` (CE: resets the entry to `0` and keeps the pending operation),
+  `backspace` (removes the last typed character, ending at `0`; ignored on computed results),
+  `toggleSign` (± on the entry or the displayed value; ignored on `0`) and `percent` (`a + b %`
+  makes b `a·b/100`, `a × b %` makes it `b/100`, and `x %` with nothing pending gives `x/100`).
+  All four are ignored in the `Error` state (CC-4).
+- `operand` field in `CalculatorState`: the exact right operand produced by `%` or `±` while an
+  operator is pending, so `2 0 0 + 1 0 %` shows `20` and `=` then gives `220` (CC-4).
+- Unit and acceptance tests for CE, backspace, ±, %, repeated `=` and their interaction with the
+  error state; the random-sequence property checks now include the new keys (CC-4).
 
 ### Changed
 
 - The engine formats every computed or settled value with `formatNumber`, and results whose
   magnitude exceeds `Number.MAX_SAFE_INTEGER` now put the calculator in the `Error` state, like
   non-finite ones (CC-3).
+- Only the memory actions are still no-ops in `reduce` (CC-4).
 
 ### Removed
 
