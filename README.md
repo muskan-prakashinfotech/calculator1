@@ -3,8 +3,8 @@
 A traditional (pocket-style) calculator that runs in the browser, built with Vite and vanilla
 TypeScript.
 
-> **Status:** project scaffold only. The page currently shows a "Calculator — Coming soon."
-> placeholder; the calculation engine and keypad UI are not built yet.
+> **Status:** the calculation engine (`src/engine/`) handles digit entry, `+ − × ÷`, `=` and AC.
+> The page still shows a "Calculator — Coming soon." placeholder; the keypad UI is not built yet.
 
 ## Requirements
 
@@ -40,6 +40,9 @@ To check formatting without changing files, run `npx prettier --check .`.
 index.html           # page shell with the <div id="app"> mount point; loads /src/main.ts
 src/
   main.ts            # entry point: renders into #app (currently a placeholder)
+  engine/
+    types.ts         # Operator, Action (discriminated union) and CalculatorState
+    calculator.ts    # pure reducer: initialState and reduce(state, action) => new state
   *.test.ts          # Vitest tests, co-located with the source
 vite.config.ts       # Vite config plus the Vitest block (jsdom, src/**/*.test.ts)
 tsconfig.json        # strict TypeScript, ES2020 target, DOM libs, bundler resolution
