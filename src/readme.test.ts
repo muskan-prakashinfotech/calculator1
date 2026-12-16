@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import readme from '../README.md?raw';
 import packageJsonRaw from '../package.json?raw';
-import { initialState, reduce } from './engine/calculator';
+import { hasMemory, initialState, reduce } from './engine/calculator';
 import type { CalculatorState } from './engine/types';
 import { BUTTONS, findButton, type ButtonDefinition } from './ui/buttons';
 import { KEY_BINDINGS } from './ui/keyboard';
@@ -98,7 +98,9 @@ describe('README: scripts', () => {
     for (const name of Object.keys(pkg.scripts)) {
       const command = name === 'test' ? '`npm test`' : `\`npm run ${name}\``;
       expect(documented.has(command), `${command} is not in the scripts table`).toBe(true);
-      expect(documented.get(command), `${command} has no explanation`).toMatch(/\w/);
+      const explanation = documented.get(command) ?? '';
+      expect(explanation, `${command} has no explanation`).toMatch(/\w/);
+      expect(explanation, `${command} explanation is not one-line`).not.toContain('\n');
     }
   });
 
@@ -163,5 +165,48 @@ describe('README: behaviour examples', () => {
 
   it.each(examples)('%s shows %s', (sequence, expected) => {
     expect(press(sequence).display).toBe(expected);
+  });
+
+  it('verifies the inline memory-precision example empties memory', () => {
+    const inlineSequence = '0.1 M+ 0.2 M+ 0.3 M−';
+    expect(section('### Precision and the 12-digit display')).toContain(`\`${inlineSequence}\``);
+    expect(hasMemory(press(inlineSequence))).toBe(false);
+  });
+});
+
+describe('README: required sections and keypad overview', () => {
+  it.each([
+    '## Features',
+    '## Requirements',
+    '## Getting started',
+    '## Scripts',
+    '### Keypad',
+    '### Keyboard shortcuts',
+    '## Behaviour',
+    '### Immediate execution',
+    '### Repeated equals',
+    '### Percent',
+    '### Precision and the 12-digit display',
+    '### Errors',
+    '## Project layout',
+    '### Engine vs UI',
+    '### Adding a new action',
+  ])('includes the %s section with content', (heading) => {
+    expect(section(heading)).toMatch(/\w/);
+  });
+
+  it('documents Node.js requirements and npm install', () => {
+    expect(section('## Requirements')).toMatch(/Node\.js/);
+    expect(section('## Getting started')).toContain('npm install');
+  });
+
+  it('shows the keypad labels in the same order as BUTTONS', () => {
+    const codeBlock = /```\r?\n([\s\S]*?)```/.exec(section('### Keypad'))?.[1] ?? '';
+    const tokens = codeBlock
+      .replace('(full width)', '')
+      .trim()
+      .split(/\s+/)
+      .filter((token) => token !== '');
+    expect(tokens).toEqual(BUTTONS.map((button) => button.label));
   });
 });
