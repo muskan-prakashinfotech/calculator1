@@ -6,8 +6,8 @@ describe('smoke', () => {
     document.body.innerHTML = '<div id="app"></div>';
   });
 
-  it('renders the placeholder into #app', async () => {
+  it('renders the calculator into #app', async () => {
     await import('./main');
-    expect(document.querySelector('#app h1')?.textContent).toBe('Calculator');
+    expect(document.querySelector('#app .calculator .display')?.textContent).toBe('0');
   });
 });
