@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   ERROR_DISPLAY,
   MAX_ENTRY_DIGITS,
+  MAX_RESULT_MAGNITUDE,
   compute,
   initialState,
   reduce,
-  toDisplay,
 } from './calculator';
 import type { Action, CalculatorState, Digit, Operator } from './types';
 
@@ -85,8 +85,37 @@ describe('digit entry', () => {
   });
 
   it(`accepts at most ${MAX_ENTRY_DIGITS} digits`, () => {
+    expect(MAX_ENTRY_DIGITS).toBe(12);
     expect(display('1 2 3 4 5 6 7 8 9 0 1 2 3 4')).toBe('123456789012');
     expect(display('1 . 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('1.23456789012');
+  });
+
+  it('typing 13 digits shows only the first 12', () => {
+    expect(display('9 8 7 6 5 4 3 2 1 0 9 8 7')).toBe('987654321098');
+  });
+
+  it('returns the same state for a digit beyond the limit', () => {
+    const full = press('1 2 3 4 5 6 7 8 9 0 1 2');
+    expect(reduce(full, { type: 'digit', digit: '3' })).toBe(full);
+  });
+
+  it('does not count the decimal point towards the limit', () => {
+    expect(display('1 2 3 4 5 6 . 7 8 9 0 1 2 3')).toBe('123456.789012');
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 .')).toBe('123456789012.');
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 . 3')).toBe('123456789012.');
+  });
+
+  it('does not count suppressed leading zeros towards the limit', () => {
+    expect(display('0 0 0 1 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('123456789012');
+  });
+
+  it('counts the leading zero of a fraction as a digit', () => {
+    expect(display('. 0 0 0 0 0 0 0 0 0 0 1 2')).toBe('0.00000000001');
+  });
+
+  it('applies the limit to the right operand as well', () => {
+    expect(display('5 + 1 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('123456789012');
+    expect(display('5 + 1 2 3 4 5 6 7 8 9 0 1 2 3 =')).toBe('123456789017');
   });
 
   it('ignores a digit that is not 0-9 at run time', () => {
@@ -423,10 +452,109 @@ describe('compute', () => {
   });
 });
 
-describe('toDisplay', () => {
-  it('converts numbers with String for now', () => {
-    expect(toDisplay(19)).toBe('19');
-    expect(toDisplay(-3.5)).toBe('-3.5');
-    expect(toDisplay(-0)).toBe('0');
+describe('display precision', () => {
+  it('0.1 + 0.2 = shows 0.3', () => {
+    expect(display('. 1 + . 2 =')).toBe('0.3');
+    expect(display('0 . 1 + 0 . 2 =')).toBe('0.3');
+  });
+
+  it('1 ÷ 3 = shows 12 significant digits', () => {
+    expect(display('1 ÷ 3 =')).toBe('0.333333333333');
+    expect(display('2 ÷ 3 =')).toBe('0.666666666667');
+    expect(display('1 0 ÷ 3 =')).toBe('3.33333333333');
+  });
+
+  it('removes float noise from other operations', () => {
+    expect(display('. 3 − . 1 =')).toBe('0.2');
+    expect(display('1 . 1 × 1 . 1 =')).toBe('1.21');
+    expect(display('1 . 1 × 3 =')).toBe('3.3');
+  });
+
+  it('formats chained intermediate results', () => {
+    const state = press('. 1 + . 2 +');
+    expect(state.display).toBe('0.3');
+    expect(state.accumulator).toBe(0.1 + 0.2);
+  });
+
+  it('settles an entry through the formatter', () => {
+    expect(display('1 . 5 0 0 =')).toBe('1.5');
+    expect(display('0 . 0 0 =')).toBe('0');
+    expect(display('0 . 0 0 0 0 0 0 0 0 0 0 1 =')).toBe('1e-11');
+  });
+
+  it('preserves full precision in accumulator across chained operations', () => {
+    expect(display('. 1 + . 2 = × 1 0 =')).toBe('3');
+  });
+
+  it('switches to exponent notation for results above 12 integer digits', () => {
+    expect(display('9 9 9 9 9 9 9 9 9 9 9 9 + 1 =')).toBe('1e+12');
+    expect(display('1 2 3 4 5 6 7 8 9 × 1 0 0 0 0 0 0 0 =')).toBe('1.23456789e+15');
+  });
+
+  it('switches to exponent notation for results below 1e-9', () => {
+    expect(display('. 0 0 0 0 0 1 ÷ 1 0 0 0 0 0 0 0 0 0 =')).toBe('1e-15');
+    expect(display('. 0 0 0 0 0 1 ÷ 1 0 0 0 =')).toBe('0.000000001');
+  });
+
+  it('never shows -0', () => {
+    expect(display('0 − 0 =')).toBe('0');
+    expect(display('0 × 5 =')).toBe('0');
+    expect(display('2 − 2 =')).toBe('0');
+  });
+});
+
+describe('result limit', () => {
+  it(`is ${MAX_RESULT_MAGNITUDE} (Number.MAX_SAFE_INTEGER)`, () => {
+    expect(MAX_RESULT_MAGNITUDE).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('enters the error state when a result exceeds it', () => {
+    const state = press('9 9 9 9 9 9 9 9 9 9 9 9 × 9 9 9 9 9 9 9 9 9 9 9 9 =');
+    expect(state.error).toBe(true);
+    expect(state.display).toBe('Error');
+  });
+
+  it('enters the error state when a chained result exceeds it', () => {
+    const state = press('9 9 9 9 9 9 9 9 9 9 9 9 × 1 0 0 0 0 +');
+    expect(state.error).toBe(true);
+    expect(state.display).toBe('Error');
+  });
+
+  it('applies to negative results too', () => {
+    expect(display('0 − 9 9 9 9 9 9 9 9 9 9 9 9 × 1 0 0 0 0 =')).toBe('Error');
+  });
+
+  it('enters the error state when repeated = crosses it', () => {
+    let state = press('9 0 0 0 0 0 0 0 0 0 0 0 × 1 0 0 0 =');
+    expect(state.error).toBe(false);
+    expect(state.display).toBe('9e+14');
+    state = press('=', state);
+    expect(state.error).toBe(true);
+    expect(state.display).toBe('Error');
+  });
+
+  it('accepts results just below the limit', () => {
+    const state = press('9 0 0 7 1 9 9 2 5 4 × 1 0 0 0 0 0 0 =');
+    expect(state.error).toBe(false);
+    expect(state.accumulator).toBe(9007199254000000);
+    expect(state.display).toBe('9.007199254e+15');
+  });
+
+  it('accepts results up to the exact limit and errors above it', () => {
+    const exact = press('9 0 0 7 1 9 9 2 5 4 7 4 × 1 0 0 0 0 + 9 9 1 =');
+    expect(exact.error).toBe(false);
+    expect(exact.accumulator).toBe(Number.MAX_SAFE_INTEGER);
+    expect(exact.display).toBe('9.00719925474e+15');
+
+    const overflowed = press('+ 1 =', exact);
+    expect(overflowed.error).toBe(true);
+    expect(overflowed.display).toBe('Error');
+  });
+
+  it('is enforced by compute', () => {
+    expect(compute(MAX_RESULT_MAGNITUDE, 'add', 0)).toBe(MAX_RESULT_MAGNITUDE);
+    expect(compute(MAX_RESULT_MAGNITUDE, 'add', 1)).toBeNull();
+    expect(compute(-MAX_RESULT_MAGNITUDE, 'subtract', 1)).toBeNull();
+    expect(compute(1e12, 'multiply', 1e12)).toBeNull();
   });
 });

@@ -3,7 +3,8 @@
 A traditional (pocket-style) calculator that runs in the browser, built with Vite and vanilla
 TypeScript.
 
-> **Status:** the calculation engine (`src/engine/`) handles digit entry, `+ − × ÷`, `=` and AC.
+> **Status:** the calculation engine (`src/engine/`) handles digit entry, `+ − × ÷`, `=` and AC,
+> and formats results to 12 significant digits (`0.1 + 0.2` shows `0.3`).
 > The page still shows a "Calculator — Coming soon." placeholder; the keypad UI is not built yet.
 
 ## Requirements
@@ -43,6 +44,7 @@ src/
   engine/
     types.ts         # Operator, Action (discriminated union) and CalculatorState
     calculator.ts    # pure reducer: initialState and reduce(state, action) => new state
+    format.ts        # formatNumber: number -> display text (12 significant digits, exponent form)
   *.test.ts          # Vitest tests, co-located with the source
 vite.config.ts       # Vite config plus the Vitest block (jsdom, src/**/*.test.ts)
 tsconfig.json        # strict TypeScript, ES2020 target, DOM libs, bundler resolution

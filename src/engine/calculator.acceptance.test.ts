@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, reduce } from './calculator';
+import { MAX_ENTRY_DIGITS, MAX_RESULT_MAGNITUDE, initialState, reduce } from './calculator';
+import { DISPLAY_PRECISION, ERROR_DISPLAY, formatNumber } from './format';
 import type { Action, CalculatorState, Digit, Operator } from './types';
 
 /**
- * Acceptance tests for CC-2, one block per acceptance criterion, plus property checks that run
- * many random key sequences through `reduce` on frozen states.
+ * Acceptance tests for CC-2 and CC-3, one block per acceptance criterion, plus property checks
+ * that run many random key sequences through `reduce` on frozen states.
  */
 
 const operatorKeys: Record<string, Operator> = {
@@ -101,6 +102,32 @@ describe('CC-2 acceptance criteria', () => {
   });
 });
 
+describe('CC-3 acceptance criteria', () => {
+  it('0.1 + 0.2 = displays 0.3', () => {
+    expect(display('0 . 1 + 0 . 2 =')).toBe('0.3');
+    expect(display('. 1 + . 2 =')).toBe('0.3');
+  });
+
+  it('1 ÷ 3 = displays at most 12 significant digits (0.333333333333)', () => {
+    expect(display('1 ÷ 3 =')).toBe('0.333333333333');
+  });
+
+  it('formatNumber(1e20) returns exponent notation and formatNumber(-0) returns 0', () => {
+    expect(formatNumber(1e20)).toBe('1e+20');
+    expect(formatNumber(-0)).toBe('0');
+  });
+
+  it('typing 13 digits only shows the first 12', () => {
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('123456789012');
+    expect(display('1 . 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('1.23456789012');
+  });
+
+  it('formatNumber(Infinity) returns Error', () => {
+    expect(formatNumber(Infinity)).toBe(ERROR_DISPLAY);
+    expect(formatNumber(Infinity)).toBe('Error');
+  });
+});
+
 describe('random key sequences (property checks)', () => {
   const keys = ['0', '1', '2', '5', '9', '.', '+', '−', '×', '÷', '=', 'AC'];
   const expectedKeys = Object.keys(initialState).sort();
@@ -132,6 +159,19 @@ describe('random key sequences (property checks)', () => {
         if (!next.error) {
           expect(Number.isFinite(Number(next.display)), context).toBe(true);
           expect((next.display.match(/\./g) ?? []).length, context).toBeLessThanOrEqual(1);
+          expect(next.display, context).not.toBe('-0');
+          if (next.overwrite) {
+            const mantissa = next.display.split('e')[0];
+            const sigDigits = mantissa.replace(/[^0-9]/g, '').replace(/^0+/, '').length;
+            expect(sigDigits, context).toBeLessThanOrEqual(DISPLAY_PRECISION);
+          } else {
+            const entryDigits = next.display.replace(/[^0-9]/g, '').length;
+            expect(entryDigits, context).toBeLessThanOrEqual(MAX_ENTRY_DIGITS);
+          }
+        }
+        if (next.accumulator !== null) {
+          expect(Number.isFinite(next.accumulator), context).toBe(true);
+          expect(Math.abs(next.accumulator), context).toBeLessThanOrEqual(MAX_RESULT_MAGNITUDE);
         }
         if (key === 'AC') expect(next, context).toEqual(initialState);
 
