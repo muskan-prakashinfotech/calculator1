@@ -1,0 +1,432 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ERROR_DISPLAY,
+  MAX_ENTRY_DIGITS,
+  compute,
+  initialState,
+  reduce,
+  toDisplay,
+} from './calculator';
+import type { Action, CalculatorState, Digit, Operator } from './types';
+
+const operatorKeys: Record<string, Operator> = {
+  '+': 'add',
+  '-': 'subtract',
+  '−': 'subtract',
+  '*': 'multiply',
+  '×': 'multiply',
+  '/': 'divide',
+  '÷': 'divide',
+};
+
+/** Maps one key of a sequence such as `1 2 + 7 =` to an action. */
+function toAction(key: string): Action {
+  if (/^[0-9]$/.test(key)) return { type: 'digit', digit: key as Digit };
+  if (key === '.') return { type: 'decimal' };
+  if (key === '=') return { type: 'equals' };
+  if (key === 'AC') return { type: 'clearAll' };
+  const operator = operatorKeys[key];
+  if (operator) return { type: 'operator', operator };
+  throw new Error(`Unknown key in test sequence: ${key}`);
+}
+
+/** Runs a space-separated key sequence from `start` and returns the final state. */
+function press(sequence: string, start: CalculatorState = initialState): CalculatorState {
+  return sequence
+    .split(' ')
+    .filter((key) => key !== '')
+    .map(toAction)
+    .reduce(reduce, start);
+}
+
+function display(sequence: string): string {
+  return press(sequence).display;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+describe('initialState', () => {
+  it('shows 0 with nothing pending and no error', () => {
+    expect(initialState).toEqual({
+      display: '0',
+      accumulator: null,
+      pendingOperator: null,
+      lastOperand: null,
+      lastOperator: null,
+      overwrite: true,
+      error: false,
+    });
+  });
+
+  it('is frozen', () => {
+    expect(Object.isFrozen(initialState)).toBe(true);
+  });
+});
+
+describe('digit entry', () => {
+  it('builds the entry as a string', () => {
+    expect(display('1 2 3')).toBe('123');
+  });
+
+  it('suppresses leading zeros (0 0 7 shows 7)', () => {
+    expect(display('0 0 7')).toBe('7');
+    expect(display('0 0 0')).toBe('0');
+    expect(display('0 5')).toBe('5');
+  });
+
+  it('keeps zeros after a non-zero digit', () => {
+    expect(display('1 0 0')).toBe('100');
+  });
+
+  it(`accepts at most ${MAX_ENTRY_DIGITS} digits`, () => {
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 3 4')).toBe('123456789012');
+    expect(display('1 . 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('1.23456789012');
+  });
+
+  it('ignores a digit that is not 0-9 at run time', () => {
+    const state = press('4');
+    const bogus = { type: 'digit', digit: 'x' } as unknown as Action;
+    expect(reduce(state, bogus)).toBe(state);
+  });
+});
+
+describe('decimal point', () => {
+  it('starts a fresh entry with 0. (. 5 shows 0.5)', () => {
+    expect(display('.')).toBe('0.');
+    expect(display('. 5')).toBe('0.5');
+  });
+
+  it('appends to an existing entry', () => {
+    expect(display('3 .')).toBe('3.');
+    expect(display('3 . 1 4')).toBe('3.14');
+  });
+
+  it('ignores a second decimal point', () => {
+    expect(display('. 5 .')).toBe('0.5');
+    expect(display('1 . 2 . 3')).toBe('1.23');
+    const state = press('1 .');
+    expect(reduce(state, { type: 'decimal' })).toBe(state);
+  });
+
+  it('keeps trailing zeros while typing', () => {
+    expect(display('1 . 5 0 0')).toBe('1.500');
+    expect(display('0 . 0 0')).toBe('0.00');
+  });
+
+  it('starts the right operand with 0. after an operator', () => {
+    expect(display('7 + .')).toBe('0.');
+    expect(display('7 + . 5 =')).toBe('7.5');
+  });
+});
+
+describe('basic operations', () => {
+  it('adds (1 2 + 7 = shows 19)', () => {
+    expect(display('1 2 + 7 =')).toBe('19');
+  });
+
+  it('subtracts', () => {
+    expect(display('9 - 1 2 =')).toBe('-3');
+  });
+
+  it('multiplies', () => {
+    expect(display('6 × 7 =')).toBe('42');
+  });
+
+  it('divides', () => {
+    expect(display('7 ÷ 2 =')).toBe('3.5');
+  });
+
+  it('works with decimal operands', () => {
+    expect(display('1 . 5 × 4 =')).toBe('6');
+  });
+
+  it('keeps the left operand on the display after an operator', () => {
+    const state = press('1 2 +');
+    expect(state.display).toBe('12');
+    expect(state.accumulator).toBe(12);
+    expect(state.pendingOperator).toBe('add');
+  });
+
+  it('shows the right operand as it is typed', () => {
+    expect(display('1 2 + 7')).toBe('7');
+    expect(display('1 2 + 7 5')).toBe('75');
+  });
+});
+
+describe('immediate execution', () => {
+  it('2 + 3 × shows 5 and waits for the next operand', () => {
+    const state = press('2 + 3 ×');
+    expect(state.display).toBe('5');
+    expect(state.accumulator).toBe(5);
+    expect(state.pendingOperator).toBe('multiply');
+    expect(state.overwrite).toBe(true);
+  });
+
+  it('2 + 3 × 4 = shows 20', () => {
+    expect(display('2 + 3 × 4 =')).toBe('20');
+  });
+
+  it('chains several operations left to right', () => {
+    expect(display('1 0 - 4 ÷ 3 × 5 + 1 =')).toBe('11');
+  });
+});
+
+describe('operator replacement', () => {
+  it('5 + − 2 = shows 3', () => {
+    expect(display('5 + − 2 =')).toBe('3');
+  });
+
+  it('replaces the operator queued after a chained result', () => {
+    const state = press('2 + 3 × +');
+    expect(state.display).toBe('5');
+    expect(state.pendingOperator).toBe('add');
+    expect(display('2 + 3 × + 1 =')).toBe('6');
+  });
+
+  it('does not compute anything while replacing', () => {
+    const state = press('5 + × ÷ −');
+    expect(state.display).toBe('5');
+    expect(state.accumulator).toBe(5);
+    expect(state.pendingOperator).toBe('subtract');
+  });
+
+  it('returns the same state when the same operator is pressed again', () => {
+    const state = press('5 +');
+    expect(reduce(state, { type: 'operator', operator: 'add' })).toBe(state);
+  });
+});
+
+describe('equals', () => {
+  it('uses the displayed value as the right operand when none was typed (5 + = shows 10)', () => {
+    expect(display('5 + =')).toBe('10');
+  });
+
+  it('a digit after = starts a new calculation', () => {
+    const state = press('2 + 3 = 7');
+    expect(state.display).toBe('7');
+    expect(state.accumulator).toBeNull();
+    expect(state.pendingOperator).toBeNull();
+    expect(state.lastOperator).toBeNull();
+    expect(display('2 + 3 = 7 =')).toBe('7');
+    expect(display('2 + 3 = 7 × 2 =')).toBe('14');
+  });
+
+  it('a decimal point after = starts a new calculation', () => {
+    expect(display('2 + 3 = .')).toBe('0.');
+    expect(display('2 + 3 = . 5 + 1 =')).toBe('1.5');
+  });
+
+  it('an operator after = continues from the result', () => {
+    const state = press('2 + 3 = +');
+    expect(state.display).toBe('5');
+    expect(state.accumulator).toBe(5);
+    expect(state.pendingOperator).toBe('add');
+    expect(display('2 + 3 = + 4 =')).toBe('9');
+    expect(display('2 + 3 = × 1 0 =')).toBe('50');
+  });
+
+  it('continues from the exact result, not its display text', () => {
+    const third = press('1 ÷ 3 =');
+    expect(third.accumulator).toBe(1 / 3);
+    expect(press('× 3 =', third).accumulator).toBe(1);
+  });
+
+  it('repeats the last operation when pressed again', () => {
+    expect(display('2 + 3 = =')).toBe('8');
+    expect(display('2 + 3 = = =')).toBe('11');
+    expect(display('1 0 - 2 = =')).toBe('6');
+  });
+
+  it('with nothing pending, settles the entry and keeps it on the display', () => {
+    expect(display('=')).toBe('0');
+    expect(display('4 2 =')).toBe('42');
+    expect(display('5 . =')).toBe('5');
+  });
+
+  it('with nothing pending, the next digit starts a new entry', () => {
+    expect(display('4 2 = 7')).toBe('7');
+  });
+
+  it('records the last operation for repeat', () => {
+    const state = press('6 × 7 =');
+    expect(state).toMatchObject({
+      display: '42',
+      accumulator: 42,
+      pendingOperator: null,
+      lastOperator: 'multiply',
+      lastOperand: 7,
+      overwrite: true,
+      error: false,
+    });
+  });
+});
+
+describe('error state', () => {
+  it('8 ÷ 0 = shows Error', () => {
+    const state = press('8 ÷ 0 =');
+    expect(state.display).toBe(ERROR_DISPLAY);
+    expect(state.display).toBe('Error');
+    expect(state.error).toBe(true);
+  });
+
+  it('enters the error state when a chained operator divides by zero', () => {
+    const state = press('8 ÷ 0 +');
+    expect(state.display).toBe('Error');
+    expect(state.error).toBe(true);
+  });
+
+  it('enters the error state on 0 ÷ 0', () => {
+    expect(display('0 ÷ 0 =')).toBe('Error');
+  });
+
+  it('enters the error state when a result overflows to infinity', () => {
+    const big = press('9 9 9 9 9 9 9 9 9 9 9 9 ×');
+    let state = big;
+    for (let i = 0; i < 30; i += 1) state = press('=', state);
+    expect(state.error).toBe(true);
+    expect(state.display).toBe('Error');
+  });
+
+  it('ignores operators, equals and the decimal point', () => {
+    const errored = press('8 ÷ 0 =');
+    for (const action of [
+      { type: 'operator', operator: 'add' },
+      { type: 'operator', operator: 'subtract' },
+      { type: 'operator', operator: 'multiply' },
+      { type: 'operator', operator: 'divide' },
+      { type: 'equals' },
+      { type: 'decimal' },
+    ] satisfies Action[]) {
+      const next = reduce(errored, action);
+      expect(next).toBe(errored);
+      expect(next.display).toBe('Error');
+    }
+  });
+
+  it('a digit leaves the error state and starts a new calculation', () => {
+    const state = press('8 ÷ 0 = 4');
+    expect(state).toEqual({ ...initialState, display: '4', overwrite: false });
+    expect(display('8 ÷ 0 = 4 + 1 =')).toBe('5');
+  });
+
+  it('clearAll leaves the error state', () => {
+    expect(press('8 ÷ 0 = AC')).toEqual(initialState);
+  });
+
+  it('dividing by a non-zero value works', () => {
+    expect(display('0 ÷ 5 =')).toBe('0');
+  });
+});
+
+describe('clearAll', () => {
+  it('resets an entry in progress', () => {
+    expect(press('1 2 3 AC')).toEqual(initialState);
+  });
+
+  it('drops a pending operation', () => {
+    expect(press('1 2 + 3 AC')).toEqual(initialState);
+    expect(display('1 2 + 3 AC 4 =')).toBe('4');
+  });
+
+  it('drops the repeat-equals memory', () => {
+    expect(display('2 + 3 = AC 1 =')).toBe('1');
+  });
+});
+
+describe('actions not handled yet', () => {
+  it.each([
+    'clearEntry',
+    'backspace',
+    'percent',
+    'toggleSign',
+    'memoryClear',
+    'memoryRecall',
+    'memoryAdd',
+    'memorySubtract',
+  ] as const)('%s leaves the state unchanged', (type) => {
+    const state = press('1 2 + 3');
+    expect(reduce(state, { type })).toBe(state);
+  });
+
+  it('an unknown action at run time leaves the state unchanged', () => {
+    const state = press('1 2');
+    expect(reduce(state, { type: 'nope' } as unknown as Action)).toBe(state);
+  });
+});
+
+describe('immutability', () => {
+  const allActions: Action[] = [
+    ...(['0', '1', '5', '9'] as const).map((digit): Action => ({ type: 'digit', digit })),
+    { type: 'decimal' },
+    ...(['add', 'subtract', 'multiply', 'divide'] as const).map((operator): Action => ({
+      type: 'operator',
+      operator,
+    })),
+    { type: 'equals' },
+    { type: 'clearAll' },
+    { type: 'clearEntry' },
+    { type: 'backspace' },
+    { type: 'percent' },
+    { type: 'toggleSign' },
+    { type: 'memoryClear' },
+    { type: 'memoryRecall' },
+    { type: 'memoryAdd' },
+    { type: 'memorySubtract' },
+  ];
+
+  const startStates: Record<string, CalculatorState> = {
+    initial: initialState,
+    typing: press('1 2 .'),
+    'operator pending': press('1 2 +'),
+    'right operand typed': press('1 2 + 3'),
+    'after equals': press('1 2 + 3 ='),
+    error: press('8 ÷ 0 ='),
+  };
+
+  it.each(Object.entries(startStates))('never mutates a frozen %s state', (_name, start) => {
+    const frozen = deepFreeze({ ...start });
+    const snapshot = { ...frozen };
+    for (const action of allActions) {
+      expect(() => reduce(frozen, deepFreeze({ ...action }))).not.toThrow();
+      expect(frozen).toEqual(snapshot);
+    }
+  });
+
+  it('returns a new object when the state changes', () => {
+    const start = deepFreeze({ ...initialState });
+    const next = reduce(start, { type: 'digit', digit: '3' });
+    expect(next).not.toBe(start);
+    expect(start.display).toBe('0');
+    expect(next.display).toBe('3');
+  });
+});
+
+describe('compute', () => {
+  it('applies each operator', () => {
+    expect(compute(6, 'add', 3)).toBe(9);
+    expect(compute(6, 'subtract', 3)).toBe(3);
+    expect(compute(6, 'multiply', 3)).toBe(18);
+    expect(compute(6, 'divide', 3)).toBe(2);
+  });
+
+  it('returns null for division by zero and non-finite results', () => {
+    expect(compute(1, 'divide', 0)).toBeNull();
+    expect(compute(0, 'divide', 0)).toBeNull();
+    expect(compute(Number.MAX_VALUE, 'multiply', 2)).toBeNull();
+    expect(compute(Number.NaN, 'add', 1)).toBeNull();
+  });
+});
+
+describe('toDisplay', () => {
+  it('converts numbers with String for now', () => {
+    expect(toDisplay(19)).toBe('19');
+    expect(toDisplay(-3.5)).toBe('-3.5');
+    expect(toDisplay(-0)).toBe('0');
+  });
+});
