@@ -75,6 +75,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `aria-live="polite"`) (CC-6).
 - DOM tests in `src/ui/ui.test.ts` (jsdom): key clicks, the display, the memory indicator, the
   pending operator highlight, display sizing and the button definitions (CC-6).
+- Stylesheet and long-result scaling tests in `src/ui/style.test.ts`: checks CSS rules for
+  single-line display clipping, container-query font sizing, narrow viewports down to 320px,
+  key category colours, and `--display-chars` updates for long exponent results (CC-6).
 
 ### Changed
 
