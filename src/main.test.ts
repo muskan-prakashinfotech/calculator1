@@ -31,6 +31,20 @@ describe('main entry point', () => {
     expect(document.querySelector('.display')?.textContent).toBe('42');
   });
 
+  it('listens for keys on the document: 1 2 * 3 Enter shows 36', async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const addListener = vi.spyOn(document, 'addEventListener');
+    await import('./main');
+
+    expect(addListener.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+    for (const key of ['1', '2', '*', '3', 'Enter']) {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    }
+    expect(document.querySelector('.display')?.textContent).toBe('36');
+  });
+
   it('logs an error and does not throw when #app is missing', async () => {
     document.body.innerHTML = '';
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
