@@ -4,7 +4,7 @@ import { DISPLAY_PRECISION, ERROR_DISPLAY, formatNumber } from './format';
 import type { Action, CalculatorState, Digit, Operator } from './types';
 
 /**
- * Acceptance tests for CC-2 and CC-3, one block per acceptance criterion, plus property checks
+ * Acceptance tests for CC-2, CC-3 and CC-4, one block per acceptance criterion, plus property checks
  * that run many random key sequences through `reduce` on frozen states.
  */
 
@@ -20,6 +20,10 @@ function toAction(key: string): Action {
   if (key === '.') return { type: 'decimal' };
   if (key === '=') return { type: 'equals' };
   if (key === 'AC') return { type: 'clearAll' };
+  if (key === 'CE') return { type: 'clearEntry' };
+  if (key === '⌫') return { type: 'backspace' };
+  if (key === '±') return { type: 'toggleSign' };
+  if (key === '%') return { type: 'percent' };
   const operator = operatorKeys[key];
   if (operator) return { type: 'operator', operator };
   throw new Error(`Unknown key in test sequence: ${key}`);
@@ -128,8 +132,63 @@ describe('CC-3 acceptance criteria', () => {
   });
 });
 
+describe('CC-4 acceptance criteria', () => {
+  it('2 + 3 = = = displays 11', () => {
+    expect(display('2 + 3 =')).toBe('5');
+    expect(display('2 + 3 = =')).toBe('8');
+    expect(display('2 + 3 = = =')).toBe('11');
+  });
+
+  it('1 0 0 + 5 CE 7 = displays 107', () => {
+    expect(display('1 0 0 + 5 CE')).toBe('0');
+    expect(display('1 0 0 + 5 CE 7 =')).toBe('107');
+  });
+
+  it('1 2 3 ⌫ displays 12, and backspace on a single digit displays 0', () => {
+    expect(display('1 2 3 ⌫')).toBe('12');
+    expect(display('7 ⌫')).toBe('0');
+    expect(display('1 2 3 ⌫ ⌫ ⌫')).toBe('0');
+    // Backspace does nothing on a computed result.
+    expect(display('1 2 + 3 = ⌫')).toBe('15');
+  });
+
+  it('5 ± displays -5, and ± again displays 5', () => {
+    expect(display('5 ±')).toBe('-5');
+    expect(display('5 ± ±')).toBe('5');
+    // It also negates a result, and does nothing on 0.
+    expect(display('2 + 3 = ±')).toBe('-5');
+    expect(display('0 ±')).toBe('0');
+    expect(display('±')).toBe('0');
+  });
+
+  it('2 0 0 + 1 0 % = displays 220, and 5 0 × 1 0 % = displays 5', () => {
+    expect(display('2 0 0 + 1 0 %')).toBe('20');
+    expect(display('2 0 0 + 1 0 % =')).toBe('220');
+    expect(display('5 0 × 1 0 %')).toBe('0.1');
+    expect(display('5 0 × 1 0 % =')).toBe('5');
+    // With nothing pending, x becomes x/100.
+    expect(display('5 0 %')).toBe('0.5');
+  });
+
+  it('in the error state, CE, backspace, ± and % leave Error displayed', () => {
+    const errored = press('8 ÷ 0 =');
+    for (const key of ['CE', '⌫', '±', '%']) {
+      const next = press(key, errored);
+      expect(next.display, key).toBe('Error');
+      expect(next.error, key).toBe(true);
+    }
+    expect(display('8 ÷ 0 = CE ⌫ ± % ⌫ CE')).toBe('Error');
+    // A digit or AC still gets out.
+    expect(display('8 ÷ 0 = CE 3')).toBe('3');
+    expect(press('8 ÷ 0 = % AC')).toEqual(initialState);
+  });
+});
+
 describe('random key sequences (property checks)', () => {
-  const keys = ['0', '1', '2', '5', '9', '.', '+', '−', '×', '÷', '=', 'AC'];
+  const keys = [
+    ...['0', '1', '2', '5', '9', '.', '+', '−', '×', '÷', '=', 'AC'],
+    ...['CE', '⌫', '±', '%'],
+  ];
   const expectedKeys = Object.keys(initialState).sort();
 
   // Small deterministic PRNG so failures are reproducible.
@@ -169,10 +228,20 @@ describe('random key sequences (property checks)', () => {
             expect(entryDigits, context).toBeLessThanOrEqual(MAX_ENTRY_DIGITS);
           }
         }
-        if (next.accumulator !== null) {
-          expect(Number.isFinite(next.accumulator), context).toBe(true);
-          expect(Math.abs(next.accumulator), context).toBeLessThanOrEqual(MAX_RESULT_MAGNITUDE);
+        for (const value of [next.accumulator, next.operand]) {
+          if (value === null) continue;
+          expect(Number.isFinite(value), context).toBe(true);
+          expect(Math.abs(value), context).toBeLessThanOrEqual(MAX_RESULT_MAGNITUDE);
         }
+        // A computed operand only exists while an operator waits for it and nothing is typed.
+        if (next.operand !== null) {
+          expect(next.pendingOperator, context).not.toBeNull();
+          expect(next.overwrite, context).toBe(true);
+          expect(next.display, context).toBe(formatNumber(next.operand));
+        }
+        if (next.error)
+          expect(next, context).toEqual({ ...initialState, display: 'Error', error: true });
+        if (state.error && ['CE', '⌫', '±', '%'].includes(key)) expect(next, context).toBe(state);
         if (key === 'AC') expect(next, context).toEqual(initialState);
 
         state = Object.freeze(next);

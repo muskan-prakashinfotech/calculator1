@@ -7,9 +7,9 @@ export type Digit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 /**
  * Everything the user can do to the calculator.
  *
- * `digit`, `decimal`, `operator`, `equals` and `clearAll` are handled by the engine today. The
- * remaining members are declared so the UI layer can be wired against the final shape; until their
- * behaviour lands, `reduce` returns the state unchanged for them.
+ * The memory keys (`memoryClear`, `memoryRecall`, `memoryAdd`, `memorySubtract`) are declared so
+ * the UI layer can be wired against the final shape; until their behaviour lands, `reduce` returns
+ * the state unchanged for them. Every other action is handled by the engine.
  */
 export type Action =
   | { type: 'digit'; digit: Digit }
@@ -42,6 +42,12 @@ export interface CalculatorState {
   readonly accumulator: number | null;
   /** Operator waiting for its right operand, if any. */
   readonly pendingOperator: Operator | null;
+  /**
+   * The exact right operand when it was computed rather than typed: set by `percent` or
+   * `toggleSign` while an operator is pending and no entry is being typed (`200 + 10 %` holds
+   * `20`). The display shows it formatted, and the next digit replaces it. `null` otherwise.
+   */
+  readonly operand: number | null;
   /** Right operand of the last `=`, reused when `=` is pressed again. */
   readonly lastOperand: number | null;
   /** Operator of the last `=`, reused when `=` is pressed again. */

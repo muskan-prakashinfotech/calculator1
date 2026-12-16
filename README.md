@@ -3,8 +3,9 @@
 A traditional (pocket-style) calculator that runs in the browser, built with Vite and vanilla
 TypeScript.
 
-> **Status:** the calculation engine (`src/engine/`) handles digit entry, `+ − × ÷`, `=` and AC,
-> and formats results to 12 significant digits (`0.1 + 0.2` shows `0.3`).
+> **Status:** the calculation engine (`src/engine/`) handles digit entry, `+ − × ÷`, `=`
+> (including repeated `=`), AC, CE, backspace, ± and %, and formats results to 12 significant
+> digits (`0.1 + 0.2` shows `0.3`). Memory keys are not implemented yet.
 > The page still shows a "Calculator — Coming soon." placeholder; the keypad UI is not built yet.
 
 ## Requirements
