@@ -163,12 +163,21 @@ body {
   filter: brightness(1.12);
 }
 
-.key:active {
+/* Pressed with the pointer, or with its physical key (keyboard.ts sets is-key-pressed briefly). */
+.key:active,
+.key.is-key-pressed {
+  filter: brightness(1.25);
   transform: translateY(0.125rem);
   box-shadow: 0 0.0625rem 0 rgb(0 0 0 / 35%);
 }
 
+/*
+ * Keyboard focus only (not after a mouse click): a ring outside the key, on the dark card, raised
+ * above the neighbouring keys so none of them covers it.
+ */
 .key:focus-visible {
+  position: relative;
+  z-index: 1;
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -237,7 +246,8 @@ body {
     transition: none;
   }
 
-  .key:active {
+  .key:active,
+  .key.is-key-pressed {
     transform: none;
   }
 }

@@ -43,7 +43,12 @@ export function mountCalculator(
     const button = event.target.closest<HTMLButtonElement>('button[data-key]');
     if (button === null || !keypad.contains(button) || button.disabled) return;
     const definition = findButton(button.dataset.key);
-    if (definition !== undefined) dispatch(definition.action);
+    if (definition === undefined) return;
+    dispatch(definition.action);
+    // A mouse or touch click (`detail` counts the clicks; it is 0 for Enter or Space on a focused
+    // key) leaves no focus behind, so a later physical Enter means `=` rather than this key again.
+    // Keyboard users keep their focus.
+    if (event.detail > 0) button.blur();
   }
 
   keypad.addEventListener('click', onClick);

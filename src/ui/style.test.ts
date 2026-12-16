@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { KEY_FLASH_CLASS } from './keyboard';
 import { mountCalculator, type MountedCalculator } from './mount';
 import { DISPLAY_CHARS_PROPERTY } from './render';
 
@@ -72,6 +73,30 @@ describe('style.css: display scaling and narrow layout', () => {
 
   it('shows the pending operator key differently', () => {
     expect(rule('.key--operator.is-active')).toMatch(/background:/);
+  });
+});
+
+describe('style.css: keyboard focus and key-press feedback', () => {
+  it('draws a visible ring around keys with keyboard focus', () => {
+    const focus = rule('.key:focus-visible');
+    expect(focus).toMatch(/outline: 3px solid var\(--focus-ring\)/);
+    expect(focus).toMatch(/outline-offset: 2px/);
+    expect(focus).toMatch(/z-index: 1/);
+    expect(css).toMatch(/--focus-ring: #[0-9a-f]{6};/i);
+  });
+
+  it(`highlights a key pressed on the keyboard (.${KEY_FLASH_CLASS}) like a clicked one`, () => {
+    expect(css).toMatch(new RegExp(`\\.key:active,\\s*\\.key\\.${KEY_FLASH_CLASS}\\s*\\{`));
+    const pressed = rule(`.key.${KEY_FLASH_CLASS}`);
+    expect(pressed).toMatch(/filter: brightness\(/);
+    expect(pressed).toMatch(/transform: translateY\(/);
+  });
+
+  it('keeps the highlight but drops its movement with reduced motion', () => {
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*)\}\s*$/.exec(css)?.[1];
+    expect(reduced).toMatch(
+      new RegExp(`\\.key:active,\\s*\\.key\\.${KEY_FLASH_CLASS}\\s*\\{\\s*transform: none;`),
+    );
   });
 });
 

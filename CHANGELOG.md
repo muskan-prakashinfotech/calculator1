@@ -78,6 +78,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Stylesheet and long-result scaling tests in `src/ui/style.test.ts`: checks CSS rules for
   single-line display clipping, container-query font sizing, narrow viewports down to 320px,
   key category colours, and `--display-chars` updates for long exponent results (CC-6).
+- Keyboard support in `src/ui/keyboard.ts`: `KEY_BINDINGS` maps `KeyboardEvent.key` values to
+  keypad buttons (`0`–`9`; `.` and `,` decimal; `+ - * /`; `Enter` and `=` equals;
+  `Backspace`; `Escape` AC; `Delete` CE; `%`; `F9` and `_` ±), with `keyToButtonId`,
+  `keyToAction` and `hasShortcutModifier`. `createKeydownHandler(calculator)` dispatches the
+  button's action, prevents the key's default action and highlights the button for
+  `KEY_FLASH_MS` (150 ms) with the `is-key-pressed` class. It ignores keys held with Ctrl, Meta
+  or Alt, keys typed into text fields, IME composition, and `Enter` on a focused button or link,
+  which the browser already activates (CC-7).
+- `src/main.ts` registers one `keydown` listener on `document` (CC-7).
+- Key-press feedback in `src/style.css`: `.key.is-key-pressed` looks like a clicked key
+  (brighter and pushed down; no movement with reduced motion) (CC-7).
+- Tests for the key mapping and for keyboard input in the DOM (`src/ui/keyboard.test.ts`), the
+  document listener in `src/main.test.ts`, and the focus and key-press styles in
+  `src/ui/style.test.ts` (CC-7).
 
 ### Changed
 
@@ -90,6 +104,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   calculator (CC-6).
 - `clearAll` and the error state now keep the memory instead of resetting to a blank state, so
   AC returns `initialState` only when the memory is empty (CC-5).
+- A mouse or touch click on a key no longer leaves the focus on it, so a later `Enter` means `=`
+  instead of pressing that key again; keyboard users keep their focus (CC-7).
+- The `:focus-visible` ring on keys is raised above the neighbouring keys so none of them covers
+  it (CC-7).
 
 ### Removed
 
