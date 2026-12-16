@@ -228,13 +228,28 @@ describe('keyboard input (DOM)', () => {
     expect(display()).toBe('0');
   });
 
-  it('ignores keys typed into a text field', () => {
+  it('ignores keys typed into text fields and contenteditable regions', () => {
     const field = document.querySelector<HTMLInputElement>('#field') as HTMLInputElement;
     field.focus();
     for (const key of ['1', '/', 'Backspace', 'Enter', 'Escape']) {
       expect(keydown(key, {}, field).defaultPrevented, key).toBe(false);
     }
+
+    const area = document.createElement('textarea');
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    const nonEditable = document.createElement('div');
+    nonEditable.setAttribute('contenteditable', 'false');
+    document.body.append(area, editable, nonEditable);
+
+    expect(keydown('2', {}, area).defaultPrevented).toBe(false);
+    expect(keydown('3', {}, editable).defaultPrevented).toBe(false);
     expect(display()).toBe('0');
+
+    // contenteditable="false" is not an editable field, and dispatching on document works too.
+    expect(keydown('4', {}, nonEditable).defaultPrevented).toBe(true);
+    expect(keydown('2', {}, document).defaultPrevented).toBe(true);
+    expect(display()).toBe('42');
   });
 
   describe('Enter on a focused button', () => {
@@ -246,6 +261,7 @@ describe('keyboard input (DOM)', () => {
       const event = keydown('Enter', {}, seven);
       expect(event.defaultPrevented).toBe(false);
       expect(display()).toBe('1');
+      expect(button('equals').classList.contains(KEY_FLASH_CLASS)).toBe(false);
 
       // The browser turns Enter on a focused button into a click with detail 0.
       seven.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
