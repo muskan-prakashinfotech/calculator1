@@ -28,5 +28,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   division by zero or non-finite results, and `clearAll`. Later actions (`clearEntry`, `backspace`,
   `percent`, `toggleSign` and the memory keys) are declared but leave the state unchanged for now
   (CC-2).
-- Unit tests for the engine in `src/engine/calculator.test.ts`, including a frozen-state
-  immutability check (CC-2).
+- Unit and acceptance tests for the engine in `src/engine/calculator.test.ts` and
+  `src/engine/calculator.acceptance.test.ts`, including frozen-state immutability and
+  random-sequence property checks (CC-2).
