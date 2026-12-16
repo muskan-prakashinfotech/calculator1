@@ -5,11 +5,8 @@ export type Operator = 'add' | 'subtract' | 'multiply' | 'divide';
 export type Digit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 
 /**
- * Everything the user can do to the calculator.
- *
- * The memory keys (`memoryClear`, `memoryRecall`, `memoryAdd`, `memorySubtract`) are declared so
- * the UI layer can be wired against the final shape; until their behaviour lands, `reduce` returns
- * the state unchanged for them. Every other action is handled by the engine.
+ * Everything the user can do to the calculator. `memoryClear`, `memoryRecall`, `memoryAdd` and
+ * `memorySubtract` are the MC, MR, M+ and M− keys.
  */
 export type Action =
   | { type: 'digit'; digit: Digit }
@@ -56,4 +53,9 @@ export interface CalculatorState {
   readonly overwrite: boolean;
   /** When `true`, the display shows `Error` and only a digit or `clearAll` leaves this state. */
   readonly error: boolean;
+  /**
+   * The memory register. Only the memory keys change it: `clearAll` and the error state keep it.
+   * `0` means the memory is empty (see `hasMemory`).
+   */
+  readonly memory: number;
 }
