@@ -20,6 +20,7 @@ describe('formatNumber', () => {
       expect(formatNumber(0)).toBe('0');
       expect(formatNumber(-0)).toBe('0');
       expect(formatNumber(0 * -5)).toBe('0');
+      expect(formatNumber(-1e-300 / 1e300)).toBe('0');
     });
   });
 
@@ -75,11 +76,13 @@ describe('formatNumber', () => {
 
     it('keeps the significant digits of small numbers', () => {
       expect(formatNumber(1 / 3000000)).toBe('0.000000333333333333');
+      expect(formatNumber(1e-8 / 3)).toBe('0.00000000333333333333');
     });
 
     it('rounds up into the next power of ten', () => {
       expect(formatNumber(0.9999999999999)).toBe('1');
       expect(formatNumber(99.99999999999999)).toBe('100');
+      expect(formatNumber(9.999999999996e-10)).toBe('0.000000001');
     });
 
     it('never shows more than 12 significant digits', () => {
@@ -106,13 +109,17 @@ describe('formatNumber', () => {
 
     it('switches when the integer part needs more than 12 digits', () => {
       expect(formatNumber(999999999999)).toBe('999999999999');
+      expect(formatNumber(-999999999999)).toBe('-999999999999');
       expect(formatNumber(1000000000000)).toBe('1e+12');
+      expect(formatNumber(-1000000000000)).toBe('-1e+12');
       // Rounding to 12 digits carries into a 13th integer digit.
       expect(formatNumber(999999999999.9)).toBe('1e+12');
+      expect(formatNumber(-999999999999.9)).toBe('-1e+12');
     });
 
     it.each([
       [9.99e-10, '9.99e-10'],
+      [9.99999999999e-10, '9.99999999999e-10'],
       [1e-15, '1e-15'],
       [-2.5e-12, '-2.5e-12'],
       [1 / 3e12, '3.33333333333e-13'],
@@ -123,6 +130,7 @@ describe('formatNumber', () => {
 
     it('uses plain decimal from 1e-9 upwards', () => {
       expect(formatNumber(1e-9)).toBe('0.000000001');
+      expect(formatNumber(-1e-9)).toBe('-0.000000001');
       expect(formatNumber(9.999999999e-10)).toBe('9.999999999e-10');
     });
   });

@@ -102,6 +102,11 @@ describe('digit entry', () => {
   it('does not count the decimal point towards the limit', () => {
     expect(display('1 2 3 4 5 6 . 7 8 9 0 1 2 3')).toBe('123456.789012');
     expect(display('1 2 3 4 5 6 7 8 9 0 1 2 .')).toBe('123456789012.');
+    expect(display('1 2 3 4 5 6 7 8 9 0 1 2 . 3')).toBe('123456789012.');
+  });
+
+  it('does not count suppressed leading zeros towards the limit', () => {
+    expect(display('0 0 0 1 2 3 4 5 6 7 8 9 0 1 2 3')).toBe('123456789012');
   });
 
   it('counts the leading zero of a fraction as a digit', () => {
@@ -474,6 +479,11 @@ describe('display precision', () => {
   it('settles an entry through the formatter', () => {
     expect(display('1 . 5 0 0 =')).toBe('1.5');
     expect(display('0 . 0 0 =')).toBe('0');
+    expect(display('0 . 0 0 0 0 0 0 0 0 0 0 1 =')).toBe('1e-11');
+  });
+
+  it('preserves full precision in accumulator across chained operations', () => {
+    expect(display('. 1 + . 2 = × 1 0 =')).toBe('3');
   });
 
   it('switches to exponent notation for results above 12 integer digits', () => {
@@ -528,6 +538,17 @@ describe('result limit', () => {
     expect(state.error).toBe(false);
     expect(state.accumulator).toBe(9007199254000000);
     expect(state.display).toBe('9.007199254e+15');
+  });
+
+  it('accepts results up to the exact limit and errors above it', () => {
+    const exact = press('9 0 0 7 1 9 9 2 5 4 7 4 × 1 0 0 0 0 + 9 9 1 =');
+    expect(exact.error).toBe(false);
+    expect(exact.accumulator).toBe(Number.MAX_SAFE_INTEGER);
+    expect(exact.display).toBe('9.00719925474e+15');
+
+    const overflowed = press('+ 1 =', exact);
+    expect(overflowed.error).toBe(true);
+    expect(overflowed.display).toBe('Error');
   });
 
   it('is enforced by compute', () => {
