@@ -59,6 +59,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `hasMemory(state)` selector (memory ≠ 0) for the UI's `M` indicator (CC-5).
 - Unit and acceptance tests for the memory keys and `hasMemory`; the random-sequence property
   checks now include MC, MR, M+ and M− (CC-5).
+- Calculator UI in `src/ui/`: `buttons.ts` declares the keypad (`BUTTONS`: label, action,
+  aria-label, class and optional grid area) on a 4-column grid (MC MR M− M+ / AC CE ⌫ ÷ / 7 8 9 × /
+  4 5 6 − / 1 2 3 + / ± 0 . % / a full-width `=`); `render.ts` builds the DOM once
+  (`createCalculatorView`), and `render(root, state)` updates the display, the `M` memory indicator
+  and the pending operator key (`is-active` class and `aria-pressed="true"` until the next operand
+  is entered); `mount.ts` (`mountCalculator`) holds the state and runs the dispatch loop with one
+  delegated click listener on the keypad (CC-6).
+- `src/style.css`: centred calculator card, distinct colours for digit, operator, function, memory
+  and equals keys, a right-aligned monospace display whose font shrinks with the value's length so
+  15-character results such as `-1.23456789e+20` fit on one line, and a layout that works down to
+  a 320px-wide viewport (CC-6).
+- Accessibility: every key is a `<button type="button">` with an `aria-label` (`divide`,
+  `clear all`, ...), and the display is a polite live region (`role="status"`,
+  `aria-live="polite"`) (CC-6).
+- DOM tests in `src/ui/ui.test.ts` (jsdom): key clicks, the display, the memory indicator, the
+  pending operator highlight, display sizing and the button definitions (CC-6).
+- Stylesheet and long-result scaling tests in `src/ui/style.test.ts`: checks CSS rules for
+  single-line display clipping, container-query font sizing, narrow viewports down to 320px,
+  key category colours, and `--display-chars` updates for long exponent results (CC-6).
 
 ### Changed
 
@@ -66,6 +85,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   magnitude exceeds `Number.MAX_SAFE_INTEGER` now put the calculator in the `Error` state, like
   non-finite ones (CC-3).
 - Only the memory actions are still no-ops in `reduce` (CC-4).
+- `src/main.ts` now loads `style.css` and mounts the calculator into `#app` instead of the
+  "Calculator — Coming soon." placeholder; the entry-point and smoke tests now check for the
+  calculator (CC-6).
 - `clearAll` and the error state now keep the memory instead of resetting to a blank state, so
   AC returns `initialState` only when the memory is empty (CC-5).
 

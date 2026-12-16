@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-describe('main placeholder', () => {
+describe('main entry point', () => {
   beforeEach(() => {
     vi.resetModules();
   });
@@ -10,16 +10,25 @@ describe('main placeholder', () => {
     document.body.innerHTML = '';
   });
 
-  it('renders a heading and a placeholder note into #app', async () => {
-    document.body.innerHTML = '<div id="app"><span>stale</span></div>';
+  it('mounts the calculator into #app, replacing its content', async () => {
+    document.body.innerHTML = '<div id="app"><span id="stale">stale</span></div>';
     await import('./main');
 
     const app = document.querySelector('#app');
-    expect(app?.querySelector('h1')?.textContent).toBe('Calculator');
-    expect(app?.querySelector('p')?.textContent).toBe('Coming soon.');
-    // Existing children are replaced, not appended to.
-    expect(app?.querySelector('span')).toBeNull();
-    expect(app?.children).toHaveLength(2);
+    expect(app?.querySelector('#stale')).toBeNull();
+    expect(app?.children).toHaveLength(1);
+    expect(app?.querySelector('.calculator .display')?.textContent).toBe('0');
+    expect(app?.querySelectorAll('.keypad button').length).toBeGreaterThan(0);
+  });
+
+  it('runs the dispatch loop: clicking keys updates the display', async () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    await import('./main');
+
+    const click = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)?.click();
+    for (const name of ['6', 'multiply', '7', 'equals']) click(name);
+    expect(document.querySelector('.display')?.textContent).toBe('42');
   });
 
   it('logs an error and does not throw when #app is missing', async () => {
@@ -29,6 +38,6 @@ describe('main placeholder', () => {
     await expect(import('./main')).resolves.toBeDefined();
 
     expect(errorSpy).toHaveBeenCalledWith('Calculator: mount element #app was not found.');
-    expect(document.querySelector('h1')).toBeNull();
+    expect(document.querySelector('.calculator')).toBeNull();
   });
 });
