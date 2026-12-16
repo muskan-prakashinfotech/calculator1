@@ -31,3 +31,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Unit and acceptance tests for the engine in `src/engine/calculator.test.ts` and
   `src/engine/calculator.acceptance.test.ts`, including frozen-state immutability and
   random-sequence property checks (CC-2).
+- `src/engine/format.ts` with `formatNumber(n)`: rounds to 12 significant digits to hide float
+  noise (`0.1 + 0.2` shows `0.3`), trims trailing zeros, never shows `-0`, uses exponent
+  notation when the integer part needs more than 12 digits or a non-zero value is below `1e-9`
+  (`1e+20`, `1e-15`), and returns `Error` for non-finite input (CC-3).
+- `MAX_RESULT_MAGNITUDE` (`Number.MAX_SAFE_INTEGER`) in the engine: `compute` treats larger
+  results as errors (CC-3).
+- Unit tests for `formatNumber` in `src/engine/format.test.ts`, and engine tests for display
+  precision, the 12-digit entry limit and the result limit (CC-3).
+
+### Changed
+
+- The engine formats every computed or settled value with `formatNumber`, and results whose
+  magnitude exceeds `Number.MAX_SAFE_INTEGER` now put the calculator in the `Error` state, like
+  non-finite ones (CC-3).
+
+### Removed
+
+- `toDisplay` from `src/engine/calculator.ts`; use `formatNumber` from `src/engine/format.ts`
+  instead. `ERROR_DISPLAY` now lives in `format.ts` and is still re-exported by
+  `calculator.ts` (CC-3).

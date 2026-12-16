@@ -1,10 +1,16 @@
+import { ERROR_DISPLAY, formatNumber } from './format';
 import type { Action, CalculatorState, Digit, Operator } from './types';
 
-/** Text shown while the calculator is in the error state. */
-export const ERROR_DISPLAY = 'Error';
+export { ERROR_DISPLAY };
 
-/** Maximum number of digits the user can type into a single entry. */
+/** Maximum number of digits in a single typed entry (the decimal point does not count). */
 export const MAX_ENTRY_DIGITS = 12;
+
+/**
+ * Largest result magnitude the calculator accepts. Beyond it integers are no longer exact in a
+ * double, so such results (like non-finite ones) put the calculator in the error state.
+ */
+export const MAX_RESULT_MAGNITUDE = Number.MAX_SAFE_INTEGER;
 
 export const initialState: CalculatorState = Object.freeze({
   display: '0',
@@ -22,12 +28,10 @@ const errorState: CalculatorState = Object.freeze({
   error: true,
 });
 
-/** Converts a number to display text. Deliberately simple; full formatting is a separate module. */
-export function toDisplay(n: number): string {
-  return String(n);
-}
-
-/** Applies `operator` to two operands. Returns `null` for division by zero or non-finite results. */
+/**
+ * Applies `operator` to two operands. Returns `null` for division by zero, non-finite results and
+ * results larger in magnitude than `MAX_RESULT_MAGNITUDE`.
+ */
 export function compute(left: number, operator: Operator, right: number): number | null {
   let result: number;
   switch (operator) {
@@ -45,7 +49,8 @@ export function compute(left: number, operator: Operator, right: number): number
       result = left / right;
       break;
   }
-  return Number.isFinite(result) ? result : null;
+  if (!Number.isFinite(result) || Math.abs(result) > MAX_RESULT_MAGNITUDE) return null;
+  return result;
 }
 
 /** The numeric value currently represented by the display. */
@@ -113,7 +118,7 @@ function pressOperator(state: CalculatorState, operator: Operator): CalculatorSt
     // Nothing pending: the current value (a fresh entry or the last result) becomes the left operand.
     return {
       ...state,
-      display: toDisplay(right),
+      display: formatNumber(right),
       accumulator: right,
       pendingOperator: operator,
       overwrite: true,
@@ -125,7 +130,7 @@ function pressOperator(state: CalculatorState, operator: Operator): CalculatorSt
   if (result === null) return errorState;
   return {
     ...state,
-    display: toDisplay(result),
+    display: formatNumber(result),
     accumulator: result,
     pendingOperator: operator,
     overwrite: true,
@@ -152,13 +157,13 @@ function pressEquals(state: CalculatorState): CalculatorState {
   } else {
     // Nothing to compute: settle the entry (`5.` becomes `5`) so the next digit starts afresh.
     const value = currentValue(state);
-    return { ...state, display: toDisplay(value), accumulator: value, overwrite: true };
+    return { ...state, display: formatNumber(value), accumulator: value, overwrite: true };
   }
 
   const result = compute(left, operator, right);
   if (result === null) return errorState;
   return {
-    display: toDisplay(result),
+    display: formatNumber(result),
     accumulator: result,
     pendingOperator: null,
     lastOperand: right,
