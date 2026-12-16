@@ -48,6 +48,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   operator is pending, so `2 0 0 + 1 0 %` shows `20` and `=` then gives `220` (CC-4).
 - Unit and acceptance tests for CE, backspace, ±, %, repeated `=` and their interaction with the
   error state; the random-sequence property checks now include the new keys (CC-4).
+- Memory in the engine: a `memory` field in `CalculatorState` and the `memoryClear` (MC: empties
+  it), `memoryRecall` (MR: shows the memory as a computed value, so the next digit starts a new
+  number; with an operator pending it becomes the right operand), `memoryAdd` (M+) and
+  `memorySubtract` (M−) actions. M+ and M− add or subtract the displayed value and finish the entry.
+  The memory is stored to `MEMORY_PRECISION` (15) significant digits, so `0.1 M+ 0.2 M+ 0.3 M−`
+  empties it, and a memory beyond `Number.MAX_SAFE_INTEGER` gives `Error` and keeps the old value.
+  AC and the error state keep the memory, and the memory keys do nothing in the error state
+  (CC-5).
+- `hasMemory(state)` selector (memory ≠ 0) for the UI's `M` indicator (CC-5).
+- Unit and acceptance tests for the memory keys and `hasMemory`; the random-sequence property
+  checks now include MC, MR, M+ and M− (CC-5).
 
 ### Changed
 
@@ -55,6 +66,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   magnitude exceeds `Number.MAX_SAFE_INTEGER` now put the calculator in the `Error` state, like
   non-finite ones (CC-3).
 - Only the memory actions are still no-ops in `reduce` (CC-4).
+- `clearAll` and the error state now keep the memory instead of resetting to a blank state, so
+  AC returns `initialState` only when the memory is empty (CC-5).
 
 ### Removed
 

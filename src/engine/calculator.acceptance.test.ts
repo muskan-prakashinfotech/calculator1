@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ENTRY_DIGITS, MAX_RESULT_MAGNITUDE, initialState, reduce } from './calculator';
+import {
+  MAX_ENTRY_DIGITS,
+  MAX_RESULT_MAGNITUDE,
+  hasMemory,
+  initialState,
+  reduce,
+} from './calculator';
 import { DISPLAY_PRECISION, ERROR_DISPLAY, formatNumber } from './format';
 import type { Action, CalculatorState, Digit, Operator } from './types';
 
 /**
- * Acceptance tests for CC-2, CC-3 and CC-4, one block per acceptance criterion, plus property checks
+ * Acceptance tests for CC-2, CC-3, CC-4 and CC-5, one block per acceptance criterion, plus property checks
  * that run many random key sequences through `reduce` on frozen states.
  */
 
@@ -24,6 +30,10 @@ function toAction(key: string): Action {
   if (key === '⌫') return { type: 'backspace' };
   if (key === '±') return { type: 'toggleSign' };
   if (key === '%') return { type: 'percent' };
+  if (key === 'MC') return { type: 'memoryClear' };
+  if (key === 'MR') return { type: 'memoryRecall' };
+  if (key === 'M+') return { type: 'memoryAdd' };
+  if (key === 'M−') return { type: 'memorySubtract' };
   const operator = operatorKeys[key];
   if (operator) return { type: 'operator', operator };
   throw new Error(`Unknown key in test sequence: ${key}`);
@@ -184,10 +194,41 @@ describe('CC-4 acceptance criteria', () => {
   });
 });
 
+describe('CC-5 acceptance criteria', () => {
+  it('5 M+ 3 M+ AC MR displays 8', () => {
+    expect(display('5 M+ 3 M+ AC MR')).toBe('8');
+  });
+
+  it('1 0 M+ 4 M− MR displays 6', () => {
+    expect(display('1 0 M+ 4 M− MR')).toBe('6');
+  });
+
+  it('MC MR displays 0, and hasMemory is false after MC', () => {
+    expect(display('MC MR')).toBe('0');
+    expect(display('9 M+ MC MR')).toBe('0');
+    expect(hasMemory(press('9 M+'))).toBe(true);
+    expect(hasMemory(press('9 M+ MC'))).toBe(false);
+  });
+
+  it('AC does not reset memory', () => {
+    const state = press('9 M+ 1 + 2 AC');
+    expect(state.memory).toBe(9);
+    expect(hasMemory(state)).toBe(true);
+    expect(display('9 M+ 1 + 2 AC MR')).toBe('9');
+  });
+
+  it('memory keys do nothing in the error state', () => {
+    const errored = press('9 M+ 8 ÷ 0 =');
+    for (const key of ['MC', 'MR', 'M+', 'M−']) expect(press(key, errored), key).toEqual(errored);
+    expect(errored.memory).toBe(9);
+  });
+});
+
 describe('random key sequences (property checks)', () => {
   const keys = [
     ...['0', '1', '2', '5', '9', '.', '+', '−', '×', '÷', '=', 'AC'],
     ...['CE', '⌫', '±', '%'],
+    ...['MC', 'MR', 'M+', 'M−'],
   ];
   const expectedKeys = Object.keys(initialState).sort();
 
@@ -228,7 +269,7 @@ describe('random key sequences (property checks)', () => {
             expect(entryDigits, context).toBeLessThanOrEqual(MAX_ENTRY_DIGITS);
           }
         }
-        for (const value of [next.accumulator, next.operand]) {
+        for (const value of [next.accumulator, next.operand, next.memory]) {
           if (value === null) continue;
           expect(Number.isFinite(value), context).toBe(true);
           expect(Math.abs(value), context).toBeLessThanOrEqual(MAX_RESULT_MAGNITUDE);
@@ -239,10 +280,20 @@ describe('random key sequences (property checks)', () => {
           expect(next.overwrite, context).toBe(true);
           expect(next.display, context).toBe(formatNumber(next.operand));
         }
-        if (next.error)
-          expect(next, context).toEqual({ ...initialState, display: 'Error', error: true });
-        if (state.error && ['CE', '⌫', '±', '%'].includes(key)) expect(next, context).toBe(state);
-        if (key === 'AC') expect(next, context).toEqual(initialState);
+        if (next.error) {
+          expect(next, context).toEqual({
+            ...initialState,
+            display: 'Error',
+            error: true,
+            memory: next.memory,
+          });
+        }
+        if (state.error && ['CE', '⌫', '±', '%', 'MC', 'MR', 'M+', 'M−'].includes(key))
+          expect(next, context).toBe(state);
+        if (key === 'AC') expect(next, context).toEqual({ ...initialState, memory: state.memory });
+        // Only MC, M+ and M− change the memory; everything else (AC and errors included) keeps it.
+        if (!['MC', 'M+', 'M−'].includes(key)) expect(next.memory, context).toBe(state.memory);
+        expect(hasMemory(next), context).toBe(next.memory !== 0);
 
         state = Object.freeze(next);
       }

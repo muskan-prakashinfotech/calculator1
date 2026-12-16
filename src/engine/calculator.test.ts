@@ -3,7 +3,9 @@ import {
   ERROR_DISPLAY,
   MAX_ENTRY_DIGITS,
   MAX_RESULT_MAGNITUDE,
+  MEMORY_PRECISION,
   compute,
+  hasMemory,
   initialState,
   reduce,
 } from './calculator';
@@ -29,6 +31,10 @@ function toAction(key: string): Action {
   if (key === '⌫') return { type: 'backspace' };
   if (key === '±') return { type: 'toggleSign' };
   if (key === '%') return { type: 'percent' };
+  if (key === 'MC') return { type: 'memoryClear' };
+  if (key === 'MR') return { type: 'memoryRecall' };
+  if (key === 'M+') return { type: 'memoryAdd' };
+  if (key === 'M−' || key === 'M-') return { type: 'memorySubtract' };
   const operator = operatorKeys[key];
   if (operator) return { type: 'operator', operator };
   throw new Error(`Unknown key in test sequence: ${key}`);
@@ -56,7 +62,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 describe('initialState', () => {
-  it('shows 0 with nothing pending and no error', () => {
+  it('shows 0 with nothing pending, no error and an empty memory', () => {
     expect(initialState).toEqual({
       display: '0',
       accumulator: null,
@@ -66,7 +72,9 @@ describe('initialState', () => {
       lastOperator: null,
       overwrite: true,
       error: false,
+      memory: 0,
     });
+    expect(hasMemory(initialState)).toBe(false);
   });
 
   it('is frozen', () => {
@@ -760,15 +768,230 @@ describe('error state with the editing keys', () => {
   });
 });
 
-describe('actions not handled yet', () => {
-  it.each(['memoryClear', 'memoryRecall', 'memoryAdd', 'memorySubtract'] as const)(
-    '%s leaves the state unchanged',
-    (type) => {
-      const state = press('1 2 + 3');
-      expect(reduce(state, { type })).toBe(state);
-    },
-  );
+describe('memory', () => {
+  it('5 M+ 3 M+ AC MR displays 8', () => {
+    const state = press('5 M+ 3 M+ AC MR');
+    expect(state.display).toBe('8');
+    expect(state.memory).toBe(8);
+  });
 
+  it('1 0 M+ 4 M− MR displays 6', () => {
+    const state = press('1 0 M+ 4 M− MR');
+    expect(state.display).toBe('6');
+    expect(state.memory).toBe(6);
+  });
+
+  it('MC MR displays 0, and hasMemory is false after MC', () => {
+    const stored = press('7 M+');
+    expect(hasMemory(stored)).toBe(true);
+    const cleared = press('MC', stored);
+    expect(cleared.memory).toBe(0);
+    expect(hasMemory(cleared)).toBe(false);
+    expect(press('MR', cleared).display).toBe('0');
+    expect(display('MC MR')).toBe('0');
+  });
+
+  describe('memoryClear (MC)', () => {
+    it('leaves the display and the calculation alone', () => {
+      const before = press('7 M+ 2 + 3');
+      const after = press('MC', before);
+      expect(after).toEqual({ ...before, memory: 0 });
+      expect(display('7 M+ 2 + 3 MC =')).toBe('5');
+    });
+
+    it('returns the same state when the memory is already empty', () => {
+      const state = press('1 2 + 3');
+      expect(reduce(state, { type: 'memoryClear' })).toBe(state);
+    });
+  });
+
+  describe('memoryRecall (MR)', () => {
+    it('shows the memory and the next digit starts a new number', () => {
+      const recalled = press('4 2 M+ 1 2 MR');
+      expect(recalled.display).toBe('42');
+      expect(recalled.overwrite).toBe(true);
+      expect(display('4 2 M+ 1 2 MR 3')).toBe('3');
+      expect(display('4 2 M+ 1 2 MR . 5')).toBe('0.5');
+    });
+
+    it('shows 0 for an empty memory', () => {
+      expect(display('1 2 MR')).toBe('0');
+    });
+
+    it('becomes the right operand while an operator is pending', () => {
+      const state = press('5 M+ AC 2 + MR');
+      expect(state.display).toBe('5');
+      expect(state.operand).toBe(5);
+      expect(display('5 M+ AC 2 + MR =')).toBe('7');
+      // The recalled value counts as an entry, so the next operator resolves the operation.
+      expect(display('5 M+ AC 2 + MR ×')).toBe('7');
+      expect(display('5 M+ AC 2 + 9 MR =')).toBe('7');
+    });
+
+    it('is the value the next operator continues from when nothing is pending', () => {
+      expect(display('5 M+ AC MR × 2 =')).toBe('10');
+      expect(display('5 M+ 1 + 2 = MR × 3 =')).toBe('15');
+    });
+
+    it('shows the memory formatted but keeps its precision', () => {
+      expect(display('1 ÷ 3 = M+ AC MR')).toBe('0.333333333333');
+      expect(display('1 ÷ 3 = M+ AC MR × 3 =')).toBe('1');
+    });
+
+    it('shows a negative memory', () => {
+      expect(display('4 M− MR')).toBe('-4');
+    });
+  });
+
+  describe('memoryAdd (M+) and memorySubtract (M−)', () => {
+    it('add the typed entry to memory or subtract it', () => {
+      expect(press('5 M+').memory).toBe(5);
+      expect(press('5 M+ 2 M+').memory).toBe(7);
+      expect(press('5 M−').memory).toBe(-5);
+      expect(press('5 M+ 2 M−').memory).toBe(3);
+      expect(press('7 ± M+').memory).toBe(-7);
+      expect(press('1 . 5 M+ 1 . 5 M+').memory).toBe(3);
+    });
+
+    it('add a computed result', () => {
+      const state = press('2 + 3 = M+');
+      expect(state.memory).toBe(5);
+      expect(state.display).toBe('5');
+      expect(press('2 + 3 = M+ M+').memory).toBe(10);
+    });
+
+    it('finish the entry, so the next digit starts a new number', () => {
+      const state = press('5 . M+');
+      expect(state.display).toBe('5');
+      expect(state.overwrite).toBe(true);
+      expect(display('1 2 M+ 3')).toBe('3');
+      expect(display('1 2 M− 3')).toBe('3');
+      expect(display('1 2 M+ 3 =')).toBe('3');
+      // The settled entry is still the value an operator continues from.
+      expect(display('1 2 M+ + 3 =')).toBe('15');
+    });
+
+    it('keep the pending operation, with the typed entry as its right operand', () => {
+      const state = press('2 + 3 M+');
+      expect(state.memory).toBe(3);
+      expect(state.display).toBe('3');
+      expect(state.pendingOperator).toBe('add');
+      expect(display('2 + 3 M+ =')).toBe('5');
+      expect(display('2 + 3 M+ 4 =')).toBe('6');
+      expect(display('2 + 3 M+ ×')).toBe('5');
+    });
+
+    it('right after an operator, use the displayed value and keep operator replacement', () => {
+      const state = press('2 + M+');
+      expect(state.memory).toBe(2);
+      expect(state.operand).toBeNull();
+      expect(display('2 + M+ × 3 =')).toBe('6');
+    });
+
+    it('add a computed operand', () => {
+      expect(press('2 0 0 + 1 0 % M+').memory).toBe(20);
+      expect(display('2 0 0 + 1 0 % M+ =')).toBe('220');
+    });
+
+    it('add nothing on 0, leaving the memory empty', () => {
+      const state = press('M+ 0 M−');
+      expect(state.memory).toBe(0);
+      expect(hasMemory(state)).toBe(false);
+    });
+
+    it('drop binary float noise from the memory', () => {
+      expect(MEMORY_PRECISION).toBe(15);
+      expect(press('. 1 M+ . 2 M+').memory).toBe(0.3);
+      const emptied = press('. 1 M+ . 2 M+ . 3 M−');
+      expect(emptied.memory).toBe(0);
+      expect(hasMemory(emptied)).toBe(false);
+      expect(press('. 1 + . 2 = M+ . 3 M−').memory).toBe(0);
+    });
+
+    it('never store a negative zero', () => {
+      // `0 . 5 ± ⌫` leaves the entry `-0.`, whose value is -0.
+      expect(display('0 . 5 ± ⌫')).toBe('-0.');
+      expect(Object.is(press('0 . 5 ± ⌫ M+').memory, 0)).toBe(true);
+      expect(Object.is(press('0 . 5 ± ⌫ M−').memory, 0)).toBe(true);
+    });
+
+    it('enter the error state and keep the memory when it would exceed the result limit', () => {
+      const stored = press('9 9 9 9 9 9 9 9 9 9 9 9 × 5 0 0 0 = M+');
+      expect(stored.error).toBe(false);
+      expect(stored.memory).toBe(4999999999995000);
+
+      const overflowed = press('M+', stored);
+      expect(overflowed.error).toBe(true);
+      expect(overflowed.display).toBe(ERROR_DISPLAY);
+      expect(overflowed.memory).toBe(4999999999995000);
+      expect(press('AC MR', overflowed).display).toBe('5e+15');
+
+      const negative = press('9 9 9 9 9 9 9 9 9 9 9 9 × 5 0 0 0 = M− M−');
+      expect(negative.error).toBe(true);
+      expect(negative.memory).toBe(-4999999999995000);
+    });
+  });
+
+  describe('hasMemory', () => {
+    it('is true while the memory is non-zero', () => {
+      expect(hasMemory(press('3 M+'))).toBe(true);
+      expect(hasMemory(press('3 M−'))).toBe(true);
+      expect(hasMemory(press('3 M+ 3 M−'))).toBe(false);
+      expect(hasMemory(press('3 M+ MC'))).toBe(false);
+    });
+
+    it('follows the memory through AC and the error state', () => {
+      expect(hasMemory(press('3 M+ AC'))).toBe(true);
+      expect(hasMemory(press('3 M+ 8 ÷ 0 ='))).toBe(true);
+    });
+  });
+
+  describe('with AC', () => {
+    it('does not reset the memory', () => {
+      const state = press('5 M+ 1 + 2 AC');
+      expect(state).toEqual({ ...initialState, memory: 5 });
+      expect(display('5 M+ AC AC MR')).toBe('5');
+    });
+
+    it('still returns initialState when the memory is empty', () => {
+      expect(press('1 2 + 3 AC')).toBe(initialState);
+    });
+  });
+
+  describe('with the error state', () => {
+    const errored = press('5 M+ 8 ÷ 0 =');
+
+    it('keeps the memory when an error occurs', () => {
+      expect(errored.error).toBe(true);
+      expect(errored.memory).toBe(5);
+      expect(errored).toEqual({ ...initialState, display: ERROR_DISPLAY, error: true, memory: 5 });
+    });
+
+    it.each(['MC', 'MR', 'M+', 'M−'])('%s does nothing', (key) => {
+      expect(press(key, errored)).toBe(errored);
+    });
+
+    it('keeps the memory when a digit or AC leaves the error state', () => {
+      expect(press('3', errored)).toEqual({
+        ...initialState,
+        display: '3',
+        overwrite: false,
+        memory: 5,
+      });
+      expect(press('3 M+ MR', errored).display).toBe('8');
+      expect(press('AC', errored)).toEqual({ ...initialState, memory: 5 });
+      expect(press('AC MR', errored).display).toBe('5');
+    });
+
+    it('keeps the memory when %, = or an operator enters the error state', () => {
+      expect(press('5 M+ 9 ÷ 0 +').memory).toBe(5);
+      expect(press('5 M+ 9 ÷ 0 =').memory).toBe(5);
+      expect(press('5 M+ 9 9 9 9 9 9 9 9 9 9 9 9 + 9 9 9 9 9 9 9 9 9 9 9 9 %').memory).toBe(5);
+    });
+  });
+});
+
+describe('unknown actions', () => {
   it('an unknown action at run time leaves the state unchanged', () => {
     const state = press('1 2');
     expect(reduce(state, { type: 'nope' } as unknown as Action)).toBe(state);
@@ -804,6 +1027,8 @@ describe('immutability', () => {
     'negative entry': press('1 2 ±'),
     'computed operand': press('2 0 0 + 1 0 %'),
     error: press('8 ÷ 0 ='),
+    'memory stored': press('5 M+ 2 + 3'),
+    'error with memory': press('5 M+ 8 ÷ 0 ='),
   };
 
   it.each(Object.entries(startStates))('never mutates a frozen %s state', (_name, start) => {
