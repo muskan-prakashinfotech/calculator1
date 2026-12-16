@@ -803,6 +803,13 @@ describe('memory', () => {
       const state = press('1 2 + 3');
       expect(reduce(state, { type: 'memoryClear' })).toBe(state);
     });
+
+    it('keeps an entry in progress intact when clearing memory mid-typing', () => {
+      const state = press('5 M+ 1 2 MC 3');
+      expect(state.display).toBe('123');
+      expect(state.memory).toBe(0);
+      expect(hasMemory(state)).toBe(false);
+    });
   });
 
   describe('memoryRecall (MR)', () => {
@@ -841,6 +848,25 @@ describe('memory', () => {
     it('shows a negative memory', () => {
       expect(display('4 M− MR')).toBe('-4');
     });
+
+    it('formats very large and very small memory values in exponent notation', () => {
+      expect(display('1 0 0 0 0 0 0 0 0 0 0 0 × 1 0 = M+ AC MR')).toBe('1e+12');
+      expect(display('. 0 0 0 0 0 1 ÷ 1 0 0 0 0 = M+ AC MR')).toBe('1e-10');
+    });
+
+    it('composes with editing and percent keys without mutating memory', () => {
+      expect(display('5 M+ AC MR ⌫')).toBe('5');
+      expect(display('5 M+ AC MR CE')).toBe('0');
+      expect(display('5 M+ AC MR CE MR')).toBe('5');
+      expect(display('5 M+ AC MR ±')).toBe('-5');
+      expect(display('5 M+ AC MR ± MR')).toBe('5');
+      expect(display('1 0 M+ AC 2 0 0 + MR % =')).toBe('220');
+    });
+
+    it('can feed a recalled value into repeated equals', () => {
+      expect(display('1 0 M+ 2 + 3 = MR =')).toBe('13');
+      expect(display('1 0 M+ 2 + 3 = MR 4 =')).toBe('4');
+    });
   });
 
   describe('memoryAdd (M+) and memorySubtract (M−)', () => {
@@ -850,6 +876,7 @@ describe('memory', () => {
       expect(press('5 M−').memory).toBe(-5);
       expect(press('5 M+ 2 M−').memory).toBe(3);
       expect(press('7 ± M+').memory).toBe(-7);
+      expect(press('5 M+ 3 ± M− MR').display).toBe('8');
       expect(press('1 . 5 M+ 1 . 5 M+').memory).toBe(3);
     });
 
@@ -858,6 +885,8 @@ describe('memory', () => {
       expect(state.memory).toBe(5);
       expect(state.display).toBe('5');
       expect(press('2 + 3 = M+ M+').memory).toBe(10);
+      expect(display('2 + 3 = M+ =')).toBe('8');
+      expect(display('2 + 3 = 4 M+ =')).toBe('4');
     });
 
     it('finish the entry, so the next digit starts a new number', () => {
@@ -929,6 +958,14 @@ describe('memory', () => {
       const negative = press('9 9 9 9 9 9 9 9 9 9 9 9 × 5 0 0 0 = M− M−');
       expect(negative.error).toBe(true);
       expect(negative.memory).toBe(-4999999999995000);
+
+      const pendingOverflow = press('1 + MR M+', stored);
+      expect(pendingOverflow).toEqual({
+        ...initialState,
+        display: ERROR_DISPLAY,
+        error: true,
+        memory: 4999999999995000,
+      });
     });
   });
 
