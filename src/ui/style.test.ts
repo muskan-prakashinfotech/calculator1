@@ -76,6 +76,67 @@ describe('style.css: display scaling and narrow layout', () => {
   });
 });
 
+/** The `#rrggbb` value of the custom property `name` declared in `:root`. */
+function rootColour(name: string): string {
+  const match = new RegExp(`${name}:\\s*(#[0-9a-f]{6})\\s*;`, 'i').exec(rule(':root'));
+  if (match === null) throw new Error(`no #rrggbb value for ${name} in :root`);
+  return match[1].toLowerCase();
+}
+
+/** The red, green and blue channels (0–255) of a `#rrggbb` colour. */
+function channels(hex: string): [number, number, number] {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (match === null) throw new Error(`not a #rrggbb colour: ${hex}`);
+  return [parseInt(match[1], 16), parseInt(match[2], 16), parseInt(match[3], 16)];
+}
+
+/** A clear red: a strong red channel that exceeds both green and blue by at least 0x60. */
+function isRed(hex: string): boolean {
+  const [r, g, b] = channels(hex);
+  return r >= 0x99 && r - g >= 0x60 && r - b >= 0x60;
+}
+
+/** WCAG 2 relative luminance of a `#rrggbb` colour. */
+function luminance(hex: string): number {
+  const [r, g, b] = channels(hex).map((channel) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2 contrast ratio between two `#rrggbb` colours (1 to 21). */
+function contrastRatio(a: string, b: string): number {
+  const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe('style.css: equals key colour', () => {
+  it('tells red apart from green and orange', () => {
+    expect(isRed('#c62828')).toBe(true);
+    expect(isRed('#22774a')).toBe(false); // the previous green
+    expect(isRed(rootColour('--operator-bg'))).toBe(false); // the orange operator keys
+  });
+
+  it('gives the = key a red background', () => {
+    expect(isRed(rootColour('--equals-bg'))).toBe(true);
+    expect(css).not.toMatch(/#22774a/i);
+  });
+
+  it('keeps the = key text readable (WCAG AA, at least 4.5:1)', () => {
+    expect(rootColour('--equals-text')).toBe('#ffffff');
+    expect(
+      contrastRatio(rootColour('--equals-text'), rootColour('--equals-bg')),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('styles .key--equals from the custom properties', () => {
+    const equals = rule('.key--equals');
+    expect(equals).toMatch(/background: var\(--equals-bg\);/);
+    expect(equals).toMatch(/color: var\(--equals-text\);/);
+  });
+});
+
 describe('style.css: keyboard focus and key-press feedback', () => {
   it('draws a visible ring around keys with keyboard focus', () => {
     const focus = rule('.key:focus-visible');
