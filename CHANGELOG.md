@@ -117,6 +117,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   worked examples (immediate execution such as `2 + 3 × 4 =` giving `20`, repeated `=`, percent,
   12-digit precision, the error state, editing and memory), the engine/UI split with the dispatch
   flow, and a step-by-step guide to adding a new action (CC-8).
+- Change the `=` key colour from green to red: `--equals-bg` in `src/style.css` is now `#c62828`
+  instead of `#22774a`, keeping white text at about 5.6:1 contrast (WCAG AA). New tests in
+  `src/ui/style.test.ts` check that the colour is red and that its text contrast is at least
+  4.5:1 (CC-9).
 
 ### Removed
 
